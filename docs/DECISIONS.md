@@ -1638,3 +1638,8 @@ THorner04: 2단계(기지 인수)가 임무 4분 넘어 시작해 호출 버튼�
 ## 2026-11-29: 그림자의 경계 탐사정 협동전 외형 — 0.17.2 (사용자 "프로브랑 파일런 같은 일부것들은 안변했는뎅")
 
 17번째 원본(TZeratul02): 플레이어 1 탐사정도 RM17_Skin 표식 + 액터 ModelSwap으로 협동전 제라툴 탐사정(Probe_Zeratul_COOP) 외형. 수정탑·제련소·황혼 의회·기사단 기록보관소·우주관문·함대 신호소는 바꿀 외형이 없다 — 협동전 제라툴은 수정탑을 쓰지 않아 그 건물들의 제라툴 모델이 없고, 공허 데이터의 네라짐 판도 없다(탈다림판만 있음). 사용자 결정 대기. check_release 통과, 코덱스 검토 OK. 게임 미실행. 도구: tools/build_v0172.py.
+
+
+## 2026-11-29: 그림자의 경계 수정탑 처리 (사용자 확정, 미구현 — 저녁에 0.17.3)
+
+사용자: "공허 수정탑으로 하던가 아님 수정탑 없이 동력 가능하니 넘기던가 단 그 수정탑 동력 필요한 멀찍이 있는 건물들은 신호기 근처에 유닛이 가면 풀리는걸로 해". 계획(Claude, 수정탑 없이 쪽): (1) 플레이어 1 건물에 숨은 동력원 행동(CBehaviorPowerSource, 부모 PowerSource, 작은 반경)을 붙여 협동전 제라툴처럼 수정탑 없이 동력. 수정탑은 보급용으로 남김. (2) 원작 목표 "기지에 동력 공급"의 버려진 건물 9개(UnitFromId 25·17·10·162·11·199·43·563·179, 트리거 gt_Gateway·CyberneticsCore·Forge·TwilightCouncil·PhotonCannon01Base·PhotonCannon02Base·TemplarArchivesPowered·DarkShrinePowered·RoboticsFacilityPowered)는 옆에 신호기(Beacon_ProtossSmall)를 두고, 플레이어 1 유닛이 가까이 가면 보이지 않는 수정탑(InvisiblePylon, 플레이어 1)을 만들고 그 트리거를 조건 없이 실행해 원작과 같이 넘겨받게 한다. 공허 캠페인에 별도 수정탑 외형은 없다.
