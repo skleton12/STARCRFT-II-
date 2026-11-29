@@ -116,6 +116,10 @@ def main():
     if '--with-mengsk' in args:
         args.remove('--with-mengsk')
         COPY_LAYERS.append(('arcturusmengsk', gd('starcoop', 'commanders', 'arcturusmengsk.sc2mod')))
+    # --with-zeratul: 협동전 제라툴 사령관 데이터 (드라이브 futurecommanders.xml을 tools/split_catalog.py로 나눈 것, 2026-11-29 군단 소환)
+    if '--with-zeratul' in args:
+        args.remove('--with-zeratul')
+        COPY_LAYERS.append(('zeratul', gd('starcoop', 'commanders', 'zeratul.sc2mod')))
     # --drop=정규식: 이번 이식에서 따라가지 않을 ID (예: 데하카 알 생산·뿌리 들기·굴 건설). 해당 능력 버튼도 지운다
     global SKIP_RE
     drop = None
