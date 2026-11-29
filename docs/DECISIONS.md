@@ -1618,3 +1618,8 @@ THorner04: 2단계(기지 인수)가 임무 4분 넘어 시작해 호출 버튼�
 ## 2026-11-29: 그림자 베기 동작·칼날·피해 정리 — 0.16.6 (사용자 "그림자베기 뭔가 이상함" → 선택 "동작 어색·칼날 이펙트 이상·피해 이상")
 
 16번(TZeratul01): (1) 능력이 탐색 효과를 바로 부르던 것을 협동전 원본 ZeratulShadowCleaveSet처럼 효과 묶음 RM16_CleaveSet(TargetLocationType=Point)을 거쳐 부르게 바꿈(탐색 중심·이펙트 위치를 원본과 같게), Effect 배열 index 0 명시, 피해 효과의 Acquire 깃발 제거(원본에 없음). (2) 칼날 이펙트를 제라툴 위치·방향에 붙임(캠페인 점멸과 같은 At Source + Host _Selectable + SOpAttachOriginStationary SOpForwardZeratul, 코덱스 제안). (3) 시전 동작: 점멸용 앞찌르기(Spell Attack,03) 대신 기본 공격 휘두르기(Spell Attack). 수치(피해 100·반경 3·지상/공중·12초)는 원본 그대로. 사용자가 본 "피해 이상"의 정확한 증상은 미확인 — 계속 이상하면 어떤 적이 안 맞는지 확인 필요. check_release 통과, 코덱스 검토 반영. 게임 미실행. 도구: tools/build_v0166.py.
+
+
+## 2026-11-29: 선동자 점멸 연출 — 0.16.7 (사용자 "선동자 점멸 좀 이상한데 원래 그럼", "선동자 대사 없음")
+
+16번(TZeratul01): 선동자 다중 점멸(BlinkMultiple, 충전 3회는 공허 원본 그대로) 효과 VoidStalkerBlinkMultiple의 연출은 공허 캠페인 액터에만 있어 이식 때 빠졌다 — 점멸할 때 사라짐·나타남 연출과 소리가 없었다. 공허 원본 BlinkMultipleOriginModel/StopModel 액터·모델(정화자 점멸 Stalker_Purifier_BlinkOut/In)과 도착 소리 RM16_BlinkMultiSound(원작 Stalker_Blink)를 넣었다. 대사: 액터 SoundArray·CSound(Instigator_*)는 공허 원본과 같다 — 소리 파일이 자날 의존성에서 안 읽히는 것으로 추정(피닉스 대사와 같은 원인 후보), 미수정. check_release 통과, 코덱스 검토 반영(이미 있던 공격 동작 이벤트 중복 삽입 제거). 게임 미실행. 도구: tools/build_v0167.py.
