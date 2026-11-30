@@ -63,3 +63,7 @@
 ## tzeratul01 (Whispers of Oblivion, 망각의 속삭임 — 16번, 제라툴 1번)
 
 2026-11-28: 사용자 드라이브의 추출 폴더 `tzeratul01.sc2map`(37개)을 tools/drive_download.py로 받았다. 손대지 않는 원본 보관본이다.
+
+## tzeratul03 (Echoes of the Future, 미래의 메아리 — 제라툴 3번)
+
+2026-11-30: 사용자 드라이브의 추출 폴더 `tzeratul03.sc2map`(36개)을 tools/drive_download.py로 받았다. 손대지 않는 원본 보관본이다.
