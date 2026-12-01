@@ -1715,3 +1715,8 @@ TZeratul03: 시작 거신 2기(오브젝트 154·455)를 0.18.2 정수의 화신
 ## 2026-11-30: 제라툴 3번 동맹 지원 병력 살짝 늘림 — 0.18.5 (사용자 "동맹병력 살짝 늘려줘")
 
 TZeratul03 지원 묶음 6기 → 8기: 댈람 광전사 4·용기병 3·불멸자 1, 정화자 파수병 4·선동자 3·동력기 1, 네라짐 백인대장 4·네라짐 추적자 3·네라짐 암흑 기사 1. 동맹마다 상한 24 → 32기(8기 묶음이 들어갈 자리가 있을 때만). 8기는 클릭 지점 둘레 반경 1.75 원 위 45도 간격(겹침 방지, 코덱스 검토). 첫 사용 3분·재사용 120초 그대로. 12개 언어 툴팁 갱신. 모두 시험값. check_release·Galaxy 타입 검사 통과, 코덱스 검토 반영. 게임 미실행. 도구: tools/build_v0185.py.
+
+
+## 2026-12-01: 암흑 집정관 목소리 — 0.18.6 (사용자 "다크아칸 목소리 안나옴")
+
+TZeratul02·TZeratul03: 협동전 제라툴 암흑 집정관(ZeratulDarkArchon)·세르다스(ZeratulHeroDarkArchon) 액터의 대사 칸이 비어 기본값 ZeratulDarkArchon_What 등 없는 소리를 찾았다. 두 맵은 공허 캠페인 층을 불러오므로 공허 캠페인 암흑 집정관 대사(DarkArchon_What/Yes/Attack/Pissed/Ready/Help)를 직접 연결(세르다스 전용 대사는 자료에 없어 같은 대사). 정신 제어 시전 음성도 원작 능력 이름(DarkArchonMindControl) 대신 실제 능력 ZeratulDarkArchonMindControl에 연결(코덱스 지적). **협동전 유닛을 이식할 때 액터 SoundArray가 비어 있으면 ##unitName##_* 소리가 실제로 있는지 확인한다.** check_release 통과, 코덱스 검토 반영. 게임 미실행. 도구: tools/build_v0186.py.
