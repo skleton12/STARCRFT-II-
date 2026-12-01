@@ -1649,3 +1649,8 @@ TZeratul03 지원 묶음 6기 → 8기: 댈람 광전사 4·용기병 3·불멸�
 ## 2026-12-01: 암흑 집정관 목소리 — 0.18.6 (사용자 "다크아칸 목소리 안나옴")
 
 TZeratul02·TZeratul03: 협동전 제라툴 암흑 집정관(ZeratulDarkArchon)·세르다스(ZeratulHeroDarkArchon) 액터의 대사 칸이 비어 기본값 ZeratulDarkArchon_What 등 없는 소리를 찾았다. 두 맵은 공허 캠페인 층을 불러오므로 공허 캠페인 암흑 집정관 대사(DarkArchon_What/Yes/Attack/Pissed/Ready/Help)를 직접 연결(세르다스 전용 대사는 자료에 없어 같은 대사). 정신 제어 시전 음성도 원작 능력 이름(DarkArchonMindControl) 대신 실제 능력 ZeratulDarkArchonMindControl에 연결(코덱스 지적). **협동전 유닛을 이식할 때 액터 SoundArray가 비어 있으면 ##unitName##_* 소리가 실제로 있는지 확인한다.** check_release 통과, 코덱스 검토 반영. 게임 미실행. 도구: tools/build_v0186.py.
+
+
+## 2026-12-01: 고위 기사 자리 = 공허의 유산 암흑 집정관 + 혼돈의 폭풍 — 0.18.7 (사용자 "암흑집정관으로 바꿔줘 그대신 그 암흑 집정관에게 마엘스트롬능력을 부여해주고" → 선택 "공허의 유산 암흑 집정관으로")
+
+TZeratul02·TZeratul03: 플레이어 1 관문·차원 관문 고위 기사 칸(Train4), 넘겨받는 고위 기사 교체(03 주기 처리·02 구출 연출), 도움말, 원작 트리거의 유닛 수·통신 대상을 협동전 ZeratulDarkArchon → 공허 캠페인 DarkArchon(정신 제어·혼란, 공허 대사; 공허 층 의존성)으로. 세르다스 군단(영웅)은 그대로. 공허 암흑 집정관에 맵의 협동전 혼돈의 폭풍(ZeratulDarkArchonMaelstrom, 에너지 50·재사용 15초·자동 시전)을 능력·버튼(2,2)으로 덧붙임(맵 CUnit DarkArchon 덮어쓰기). 생산 버튼 이름 문자열 Unit/Name/RM18_DarkArchon. 혼돈의 폭풍 설명은 실제 효과에 맞춰 \"적 유닛\" 기절로(코덱스). 코덱스 남은 지적(미수정): 맵의 기존 DarkArchonMindControl 덮어쓰기로 정신 제어가 공허 원본(에너지 100·10초)이 아닌 150·30초, 02 구출 때 원작 고위 기사 안내·음성 그대로. check_release·Galaxy 타입 검사 통과. 게임 미실행. 도구: tools/build_v0187.py.
