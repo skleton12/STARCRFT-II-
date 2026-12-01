@@ -67,3 +67,7 @@
 ## tzeratul03 (Echoes of the Future, 미래의 메아리 — 제라툴 3번)
 
 2026-11-30: 사용자 드라이브의 추출 폴더 `tzeratul03.sc2map`(36개)을 tools/drive_download.py로 받았다. 손대지 않는 원본 보관본이다.
+
+## tzeratul04 (In Utter Darkness, 암흑 속에서 — 제라툴 4번)
+
+2026-12-01: 사용자 드라이브의 추출 폴더 `tzeratul04.sc2map`(36개)을 tools/drive_download.py로 받았다. 손대지 않는 원본 보관본이다.
