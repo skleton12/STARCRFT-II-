@@ -73,7 +73,7 @@ PRIMAL_OPTS = ['allow=^Dehaka(Zergling|Roach|Hydralisk)Level2$', 'skip=Level3|Ge
 FACTIONS = {
     1: [('ZealotAiur', 'ZealotAiur'), ('SentryAiur', 'SentryAiur'), ('Dragoon', 'Dragoon'), ('HighArchonTemplar', 'HighTemplarAiur'),
         ('DarkTemplarAiur', 'DarkTemplarAiur'), ('ImmortalAiur', 'ImmortalAiur'), ('Reaver', 'Reaver'), ('Observer', 'Observer'),
-        ('PhoenixAiur', 'VoidPhoenixAiur'), ('Scout', 'Scout'), ('CarrierAiur', 'VoidCarrierShakuras'), ('ArbiterMP', 'Arbiter')],
+        ('PhoenixAiur', 'PhoenixAiur'), ('Scout', 'Scout'), ('CarrierAiur', 'CarrierAiur'), ('ArbiterMP', 'Arbiter')],
     2: [('ZealotPurifier', 'ZealotPurifier'), ('SentryPurifier', 'SentryPurifier'), ('StalkerPurifier', 'StalkerPurifier'),
         ('Adept', 'WarpInAdept'), ('ColossusPurifier', 'ColossusPurifier'), ('PhoenixPurifier', 'VoidPhoenixPurifier'),
         ('TempestPurifier', 'VoidCarrierPurifier')],
@@ -333,9 +333,11 @@ bool gt_rmSupBtn_Func (bool testConds, bool runActions) {
 
 void gf_rm19Refresh () {
     int k;
+    bool shown = false;
     unitgroup sel = UnitGroupSelected(1);
     for (k = 1; k <= 3; k += 1) {
-        if (gv_rm19Pylon[k] != null && UnitGroupHasUnit(sel, gv_rm19Pylon[k])) {
+        if (!shown && gv_rm19Pylon[k] != null && UnitGroupHasUnit(sel, gv_rm19Pylon[k])) {
+            shown = true;
             gf_rm19Label(k);
             DialogSetVisible(gv_rm19Dlg[k], PlayerGroupSingle(1), true);
         }
@@ -565,12 +567,16 @@ BEHAVIORS = '''    <CBehaviorBuff id="RM19_SkinP">
 MODELS = '''    <CModel id="RM19_PylonPurifier" parent="Building" Race="Protoss">
         <Model value="Assets\\Buildings\\Protoss\\Pylon_Purifier_COOP\\Pylon_Purifier_COOP.m3" />
         <Radius value="1.000000" />
+        <SelectionRadius value="1.176200" />
+        <ShadowRadius value="1.176200" />
         <ScaleMax value="0.850000,0.850000,0.850000" />
         <ScaleMin value="0.850000,0.850000,0.850000" />
     </CModel>
     <CModel id="RM19_PylonTaldarim" parent="Building" Race="Protoss">
         <Model value="Assets\\Buildings\\Protoss\\Pylon_Taldarim_Collection\\Pylon_Taldarim_Collection.m3" />
         <Radius value="1.000000" />
+        <SelectionRadius value="1.176200" />
+        <ShadowRadius value="1.176200" />
         <ScaleMax value="0.850000,0.850000,0.850000" />
         <ScaleMin value="0.850000,0.850000,0.850000" />
     </CModel>
@@ -633,6 +639,17 @@ def script(raw, mod):
     t = sub1(t, '    CampaignInitAI();\n', '    gf_rm18Enemy();\n    CampaignInitAI();\n')
     t, n = waves(t)
     assert n == 195, n
+    # fixed-count Infestor batches and the Swarm Wave loop counts get the same scaling (Codex)
+    t = sub1(t, 'CreateUnitsWithDefaultFacing(2, "Infestor", 0, lv_thisAIPlayer,', 'CreateUnitsWithDefaultFacing(gf_rm19Wave(2, 2, 2, 2), "Infestor", 0, lv_thisAIPlayer,', 2)
+    parts = re.split(r'(?=\n// Trigger: )', t)
+    loops = 0
+    for i, part in enumerate(parts):
+        if part.startswith('\n// Trigger: Swarm Wave'):
+            parts[i], k = re.subn(r'(auto\w+_n) = libNtve_gf_DifficultyValueInt\(', r'\1 = gf_rm19Wave(', part)
+            loops += k
+    t = ''.join(parts)
+    assert loops >= 9, loops
+    print('swarm wave loops', loops)
     for o, nn in HELP.items():
         t = sub1(t, f'libCamp_gf_AddUnitTypeToUnitHelpPanel("{o}", false, gv_p01_PLAYER);', f'libCamp_gf_AddUnitTypeToUnitHelpPanel("{nn}", false, gv_p01_PLAYER);')
     # kills by the new allies count toward the mission's kill quota (original: players 1 and 2 only)
