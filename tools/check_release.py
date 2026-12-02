@@ -171,7 +171,15 @@ def check_map(base, name):
         if not (m / f'{loc}.sc2data/localizeddata/gamestrings.txt').exists():
             fail(f'{name} {loc} 언어 파일 없음')
 
-    dep = [S / x for x in DEPS] + [m]
+    dep = [S / x for x in DEPS]
+    # 0.17.8~: 맵 의존성에 공허의 유산 층을 붙인 맵(제라툴 2~4)은 그 층의 정의도 맵에서 쓸 수 있다
+    di = m / 'documentinfo'
+    if di.exists():
+        dt = di.read_text(encoding='utf-8', errors='replace')
+        for tag, src in (('file:Mods/Void.SC2Mod', 'void.sc2mod'), ('file:Campaigns/Void.SC2Campaign', 'void.sc2campaign'),
+                         ('file:Campaigns/VoidStory.SC2Campaign', 'voidstory.sc2campaign')):
+            if tag in dt: dep.append(S / src)
+    dep.append(m)
     # 같은 칸은 먼저 적힌(원작) 버튼이 보인다. 숨김 처리 안 된 원작 버튼과 칸이 겹친 모드 버튼은 가려진다 (0.4.38 파편탄)
     def slots(el):  # first page only (cards with a CardId are submenu pages)
         for lb in [x for card in el.findall('CardLayouts') if not card.get('CardId') for x in card.iter('LayoutButtons')]:
