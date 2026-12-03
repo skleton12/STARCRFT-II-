@@ -71,3 +71,7 @@
 ## tzeratul04 (In Utter Darkness, 암흑 속에서 — 제라툴 4번)
 
 2026-12-01: 사용자 드라이브의 추출 폴더 `tzeratul04.sc2map`(36개)을 tools/drive_download.py로 받았다. 손대지 않는 원본 보관본이다.
+
+## thanson02 (Outbreak, 발병 — 마인호프)
+
+2026-12-03: 사용자 드라이브의 추출 폴더 `thanson02.sc2map`(33개 파일, 하위 폴더 포함)을 tools/drive_download.py로 받았다. 손대지 않는 원본 보관본이다.
