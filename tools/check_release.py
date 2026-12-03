@@ -182,11 +182,12 @@ def check_map(base, name):
     dep.append(m)
     # 같은 칸은 먼저 적힌(원작) 버튼이 보인다. 숨김 처리 안 된 원작 버튼과 칸이 겹친 모드 버튼은 가려진다 (0.4.38 파편탄)
     def slots(el):  # first page only (cards with a CardId are submenu pages)
-        for lb in [x for card in el.findall('CardLayouts') if not card.get('CardId') for x in card.iter('LayoutButtons')]:
+        for lb in [x for card in el.findall('CardLayouts') if not card.get('CardId') and card.get('index') in (None, '0')
+                   for x in card.iter('LayoutButtons')]:
             g = lambda k: lb.get(k) or (lb.find(k).get('value') if lb.find(k) is not None else None)
             yield g('Face'), g('AbilCmd'), g('Row'), g('Column')
     suppressed, research = set(), set()
-    for f in [S / x / 'base.sc2data/gamedata/abildata.xml' for x in DEPS] + [m / 'base.sc2data/gamedata/abildata.xml']:
+    for f in [d / 'base.sc2data/gamedata/abildata.xml' for d in dep]:  # dep = DEPS (+ Void layers) + map
         if f.exists():
             for ab in ET.parse(f).getroot():
                 if ab.tag == 'CAbilResearch':
@@ -195,13 +196,39 @@ def check_map(base, name):
                     bt = ia.find('Button')
                     if bt is not None and bt.get('State') == 'Suppressed':
                         suppressed.add(f'{ab.get("id")},{ia.get("index")}')
-    base_cards = {}
-    for x in DEPS:
-        f = S / x / 'base.sc2data/gamedata/unitdata.xml'
+    # 0.20.2: the first page is one array merged along the parent chain and the layers; a LayoutButtons with an index
+    # changes that element (e.g. moving an inherited button) instead of adding a new one.
+    def raw(el):
+        for lb in [x for card in el.findall('CardLayouts') if not card.get('CardId') and card.get('index') in (None, '0')
+                   for x in card.iter('LayoutButtons')]:
+            g = lambda k: lb.get(k) or (lb.find(k).get('value') if lb.find(k) is not None else None)
+            yield lb.get('index'), {'Face': g('Face'), 'AbilCmd': g('AbilCmd'), 'Row': g('Row'), 'Column': g('Column'),
+                                    'removed': lb.get('removed') == '1'}
+    layers = {}
+    for f in [d / 'base.sc2data/gamedata/unitdata.xml' for d in dep]:
         if f.exists():
             for el in ET.parse(f).getroot():
                 if el.tag == 'CUnit' and el.get('id'):
-                    base_cards.setdefault(el.get('id'), []).extend(slots(el))
+                    d = layers.setdefault(el.get('id'), {'parent': None, 'ops': []})
+                    if el.get('parent'): d['parent'] = el.get('parent')
+                    d['ops'].extend((f.parent.parent.parent == m, i, b) for i, b in raw(el))
+    def card(uid, mod, depth=0):
+        d = layers.get(uid)
+        if d is None or depth > 20: return []
+        arr = [dict(b) for b in card(d['parent'], mod, depth + 1)] if d['parent'] else []
+        for is_map, i, b in d['ops']:
+            if is_map and not mod: continue
+            if i is not None and i.isdigit() and int(i) < len(arr):
+                arr[int(i)].update({k: v for k, v in b.items() if v is not None and k != 'removed'})
+                if b['removed']: arr[int(i)]['AbilCmd'] = None  # removed: occupies no slot
+            else:
+                arr.append(b)
+        return arr
+    base_cards = {}
+    for uid in layers:
+        arr = card(uid, True)
+        n_base = len(card(uid, False))
+        base_cards[uid] = [(b['Face'], b['AbilCmd'], b['Row'], b['Column']) for b in arr[:n_base]]
     for el in ET.parse(m / 'base.sc2data/gamedata/unitdata.xml').getroot():
         for face, cmd, row, col in slots(el):
             if not (face or '').startswith('RM') or row is None:
