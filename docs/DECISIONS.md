@@ -1790,3 +1790,8 @@ TZeratul03(동맹 7·8·9)·TZeratul04(동맹 13·14·15): 동맹 업그레이�
 ## 2026-12-05: 화염차 연구 — 0.20.6 (사용자 "화연차 업글도 적용된거지 저거 아까 못봤거든")
 
 군수 공장이 있는 11개 맵 군수 공장 기술실·기술 반응로: 히페리온 무기고에서 안 산 화염차 기술 — 이중 연결 화염방사기(TwinLinkedFlameThrowers, 화염 범위 넓어짐, (0,0) W)·테르밋 필라멘트(HellionCampaignInfernalPreIgniter, 경장갑 +10·파란 불꽃, (0,1) F). Research17/18, 100/100·60초 시험값, 원작 업그레이드라 샀으면 숨고 황야의 사냥꾼에 0.20.3 거울 줄로 적용. 화염차 해금(FactoryTrain 6번째 칸 또는 화염차·황야의 사냥꾼 보유, 1초마다 확인, RMA_HellionUnlocked) 뒤에만 보임. (0,0)·(0,1)은 원작 숨긴 버튼(고성능 포신·공성 모드) 자리라 카드 배열 2·3번을 덮어써 대신함(check_release가 숨긴 원작 버튼도 칸을 차지한다고 봄). 차량 공방업·울트라 축전기·바나듐판은 0.20.3부터 적용 중. 한국어 이름 나무위키(코덱스 확인). check_release·Galaxy 타입 검사 통과, 코덱스 검토 OK. 게임 미실행. 도구: tools/build_v0206.py.
+
+
+## 2026-12-05: 황야의 사냥꾼 화염 = 원작 화염차 연출·코랄의 후예 전투 방패 누락 — 0.20.7 (사용자 "화염차 아직도 불꽃이 투명으로나와", "용병이다", "코랄의 후예 컴뱃 쉴드 업글 되있게 해줘", "업글 않되있다")
+
+(1) 군수 공장이 있는 11개 맵: 0.20.5 발사 지점 정리로도 황야의 사냥꾼 화염이 투명. 이식한 MercHellion 전용 공격 액터 대신 자날 원작 화염차 공격 액터(HellionAttack·HellionUpgradedAttack·HellionAttackBase·HellionAttackBeam·HellionAttackBeamImpactSite·피격 연출)가 MercHellion 효과에도 반응하게 맵에서 줄을 더함(테르밋 파란 불꽃·이중 연결 넓은 불꽃도 원작대로). 광선이 두 번 안 그려지게 MercHellionAttack·MercHellionUpgradedAttack의 Create 줄 삭제, 이동 시 광선 끄기 타이머가 원작 광선도 끔. 군심 원본의 두 번째 광선(DummyPersistent)은 그대로. 원인 미확정 — 게임 확인 필요. (2) 코랄의 후예 전투 방패를 처음부터 주는 줄(0.12.14)이 14·15·20번(TTychus03·TTychus02·THanson02)을 만들 때 빠져 있었다 → 무료 용병 계약 처리에 넣음. check_release·Galaxy 타입 검사 통과, 코덱스 검토 OK. 게임 미실행. 도구: tools/build_v0207.py.
