@@ -145,7 +145,34 @@ def effectfix(t):
         s = s.replace('<ValidatorArray value="NoVikingMengskAttackDamageCooldown" />', '', 1) if s.count('NoVikingMengskAttackDamageCooldown') == 2 else s
         assert s.count('NoVikingMengskAttackDamageCooldown') == 1 and 'CasterLevel' not in s
         t = t[:b.start()] + s + t[b.end():]
+    # Codex: undefined validator (also dangling in the co-op source) -> drop.
+    t = t.replace('<ValidatorArray value="VikingMengskAttackDamageCooldownSetTargetFilters" />', '')
     return t
+
+
+def actorfix(t):
+    # check_release: Heart of the Swarm landing dust actors are not in WoL data.
+    for a in ('Viking_Land', 'VikingFighter_Land'):
+        t = re.sub(r'\s*<On Terms="UnitHeightUpdate\.\*\.Land" Send="Create %s" ?/>' % a, '', t)
+    # Witness: propaganda sound/hologram were gated on the stripped top-bar upgrade.
+    t = t.replace('; ValidateUnit BlimpMengskTopBarRegen"', '"')
+    t = re.sub(r'\s*<On Terms="Upgrade\.BlimpMengskTopbarRegen\.Add;[^"]*"[^>]*/>', '', t)
+    assert 'Viking_Land' not in t and 'VikingFighter_Land' not in t and 'BlimpMengskTopbarRegen' not in t
+    return t
+
+
+def buttonfix(t):
+    t = t.replace('<TooltipAppender Validator="HaveMasteryMengskRoyalGuardCost" Text="Button/Tooltip/MasteryMengskRoyalGuardCostAppend" />', '')
+    b = first(t, 'CButton', 'VikingMengskDodge')
+    s = re.sub(r'\s*<HotkeyAlias value="VikingMengskCheatDeath" ?/>', '', b.group(0))
+    t = t[:b.start()] + s + t[b.end():]
+    assert 'MengskRoyalGuardCost' not in t
+    return end_insert(t, BUTTONS)
+
+
+def soundfix(t):
+    # check_release: parent UmojanLabTestTubeDeath is HotS-only; it inherits from Death.
+    return t.replace('<CSound id="TerranMengsk_UnitDeath_Ronks" parent="UmojanLabTestTubeDeath">', '<CSound id="TerranMengsk_UnitDeath_Ronks" parent="Death">')
 
 
 def behaviorfix(t):
@@ -230,7 +257,9 @@ def build(src, out):
             ed('effectdata.xml', effectfix)
             ed('behaviordata.xml', behaviorfix)
             ed('abildata.xml', abilfix)
-            ed('buttondata.xml', lambda t: end_insert(t, BUTTONS))
+            ed('buttondata.xml', buttonfix)
+            ed('actordata.xml', actorfix)
+            ed('sounddata.xml', soundfix)
             ed('requirementdata.xml', lambda t: end_insert(t, REQ))
             ed('upgradedata.xml', upgrades)
             sp = m / 'mapscript.galaxy'; sp.write_bytes(script(sp.read_bytes().decode('utf-8')).encode('utf-8'))
