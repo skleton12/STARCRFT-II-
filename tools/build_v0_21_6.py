@@ -37,11 +37,11 @@ ELITE = ('<CBehaviorBuff id="RM21_SkyElite"><BehaviorFlags index="Permanent" val
          '<InfoIcon value="Assets\\Textures\\btn-upgrade-terran-shipweaponslevel3.dds" /><Modification>'
          '<DamageDealtFraction index="Melee" value="0.75" /><DamageDealtFraction index="Ranged" value="0.75" />'
          '<DamageDealtFraction index="Splash" value="0.75" /></Modification></CBehaviorBuff>')
-BUTTONS = ('<CButton id="HireHelsAngels"><Icon value="Assets\\Textures\\btn-unit-terran-vikingmengsk.dds" />'
-           '<AlertIcon value="Assets\\Textures\\btn-unit-terran-vikingmengsk.dds" />'
+BUTTONS = ('<CButton id="HireHelsAngels"><Icon value="Assets\\Textures\\btn-unit-terran-vikingmengskfighter.dds" />'
+           '<AlertIcon value="Assets\\Textures\\btn-unit-terran-vikingmengskfighter.dds" />'
            '<Name value="Button/Name/RM21_HireSky" /><Tooltip value="Button/Tooltip/RM21_HireSky" /></CButton>'
-           '<CButton id="HireDuskWing"><Icon value="Assets\\Textures\\btn-unit-terran-ravenmengsk.dds" />'
-           '<AlertIcon value="Assets\\Textures\\btn-unit-terran-ravenmengsk.dds" />'
+           '<CButton id="HireDuskWing"><Icon value="Assets\\Textures\\btn-unit-terran-blimpmengsk.dds" />'
+           '<AlertIcon value="Assets\\Textures\\btn-unit-terran-blimpmengsk.dds" />'
            '<Name value="Button/Name/RM21_HireWitness" /><Tooltip value="Button/Tooltip/RM21_HireWitness" /></CButton>')
 REQ = '<CRequirement id="RM21_CanHireSky"><NodeArray index="Show" Link="RMA_VikingGate" /><NodeArray index="Use" Link="RMA_VikingGate" /></CRequirement>'
 NAME_S, NAME_W = ('창공의 분노', 'Sky Fury'), ('황제의 증인', 'Imperial Witness')
