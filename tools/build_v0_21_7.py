@@ -63,6 +63,8 @@ void gf_rmZ3Tick () {{
         TechTreeAbilityAllow(1, AbilityCommand("FactoryTrain", 9), true);
         TechTreeAbilityAllow(1, AbilityCommand("StarportTrain", 5), true);
     }}
+    // Codex: the campaign recomputes add-on permissions from the picked option; refresh after enabling both units
+    libCamp_gf_TS_UpdateTechAddons(1);
 }}
 
 '''
@@ -88,6 +90,9 @@ def script(raw):
               f'{R}Z31Predator, {R}Z32Hercules, "RML_CanZ31", "RML_Z31", 10', f'{R}Z32Hercules, {R}Z31Predator, "RML_CanZ32", "RML_Z32", 11'):
         rep(f'    gf_rmLabOne({x});\n', '')
     rep('    gf_rmZ3Init();\n', '')
+    # Codex: the retired lab research slots (P41/P42/Z31/Z32 = RML_Research 4,5,9,10) are explicitly closed
+    a = '    for (i = 1; i <= 15; i += 1) { TechTreeAbilityAllow(1, AbilityCommand("RML_Research", i - 1), true); }\n'
+    rep(a, a + ''.join('    TechTreeAbilityAllow(1, AbilityCommand("RML_Research", %d), false);\n' % k for k in (4, 5, 9, 10)))
     if 'if (k==6) { return TechTreeUpgradeCount(1,"RMPL_Inf45"' in t:
         rep('    if (k==6) { return TechTreeUpgradeCount(1,"RMPL_Inf45",c_techCountCompleteOnly) + TechTreeUpgradeCount(1,"RMPL_Gear",c_techCountCompleteOnly) > 0; }\n',
             '    if (k==6) { return TechTreeAbilityIsAllowed(1,AbilityCommand("StarportTrain",2)) || TechTreeAbilityIsAllowed(1,AbilityCommand("StarportTrain",6)); }\n')
@@ -113,6 +118,11 @@ def build(src, out):
         for m in MAPS:
             k = f'{m}.SC2Map/mapscript.galaxy'
             rep[k] = script(z.read(k).decode('utf-8')).encode('utf-8')
+            # Codex: Raven (liberty Starport #2) and Science Vessel (merged #18, story layer) share (0,2); both are open now
+            k = f'{m}.SC2Map/base.sc2data/gamedata/unitdata.xml'
+            u = z.read(k).decode('utf-8'); assert '<CUnit id="Starport"' not in u, m
+            i = u.rindex('</Catalog>')
+            rep[k] = (u[:i] + '    <CUnit id="Starport"><CardLayouts index="0"><LayoutButtons index="18" Row="1" Column="2" /></CardLayouts></CUnit>\n' + u[i:]).encode('utf-8')
         k = f'{HUB}.SC2Map/{KO}'
         ko = hub(z.read(k)); V35.gate('kokr', ko); rep[k] = ko
         for loc in V35.OTHER_LOCALES:
