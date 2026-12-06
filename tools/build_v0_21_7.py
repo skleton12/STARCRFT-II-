@@ -19,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import build_v035 as V35
-from build_v062 import KO
+from build_v062 import KO, LOCS, set_lines
 
 OLD, NEW = b'version=0.21.6', b'version=0.21.7'
 MAPS = ['TRaynor03', 'TTychus01', 'TTosh01', 'THanson01', 'TTosh02', 'THorner01', 'THorner02', 'THorner03', 'THorner04',
@@ -123,6 +123,14 @@ def build(src, out):
             u = z.read(k).decode('utf-8'); assert '<CUnit id="Starport"' not in u, m
             i = u.rindex('</Catalog>')
             rep[k] = (u[:i] + '    <CUnit id="Starport"><CardLayouts index="0"><LayoutButtons index="18" Row="1" Column="2" /></CardLayouts></CUnit>\n' + u[i:]).encode('utf-8')
+            # Codex: the Science Vessel button reuses the Raven hotkey/alias; give it its own key (S, free on the Starport card)
+            k = f'{m}.SC2Map/base.sc2data/gamedata/buttondata.xml'
+            u = z.read(k).decode('utf-8'); assert 'id="BuildScienceVessel"' not in u, m
+            i = u.rindex('</Catalog>')
+            rep[k] = (u[:i] + '    <CButton id="BuildScienceVessel"><Hotkey value="Button/Hotkey/BuildScienceVessel" /><HotkeyAlias value="BuildScienceVessel" /></CButton>\n' + u[i:]).encode('utf-8')
+            for loc in LOCS:
+                k = f'{m}.SC2Map/{loc}.sc2data/localizeddata/gamehotkeys.txt'
+                rep[k] = set_lines(z.read(k), {'Button/Hotkey/BuildScienceVessel': 'S'})
         k = f'{HUB}.SC2Map/{KO}'
         ko = hub(z.read(k)); V35.gate('kokr', ko); rep[k] = ko
         for loc in V35.OTHER_LOCALES:
