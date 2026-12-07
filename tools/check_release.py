@@ -146,6 +146,14 @@ def check_map(base, name):
                 b = ia.find('Button')
                 if ia.get('Upgrade') and b is not None and not b.get('Requirements'):
                     fail(f'{name} {el.get("id")} {ia.get("index")} {ia.get("Upgrade")}: 연구 버튼에 요구조건 없음 (반복 연구 가능)')
+    # 연구·생산 칸은 Research30/Train30까지 (명령 번호 0~29, 0.23.5: 0.23.2 밴시 연구 Research31·32가 작동 안 함)
+    if ab.exists():
+        for mm in re.finditer(r'index="(Research|Train)(\d+)"', ab.read_text(encoding='utf-8', errors='replace')):
+            if int(mm.group(2)) > 30: fail(f'{name} abildata: {mm.group(1)}{mm.group(2)} 칸 범위 밖 (최대 30)')
+    ms = m / 'mapscript.galaxy'
+    if ms.exists():
+        for mm in re.finditer(r'AbilityCommand\("[^"]+",\s*(\d+)\)', ms.read_text(encoding='utf-8', errors='replace')):
+            if 29 < int(mm.group(1)) != 255: fail(f'{name} mapscript: AbilityCommand 번호 {mm.group(1)} 범위 밖 (최대 29, 255 = 원작 모든 명령)')
     # 모드 버튼(RM3_/RM4_)은 단축키가 있어야 한다 (사용자 요청 2026-10-18)
     hk = m / 'kokr.sc2data/localizeddata/gamehotkeys.txt'
     have = hk.read_text(encoding='utf-8-sig') if hk.exists() else ''
