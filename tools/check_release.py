@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 S = ROOT / 'source'
-MAPS = ['TRaynor01.SC2Map', 'TRaynor02.SC2Map', 'TRaynor03.SC2Map', 'TTychus01.SC2Map', 'TTosh01.SC2Map', 'THanson01.SC2Map', 'TTosh02.SC2Map', 'THorner01.SC2Map', 'THorner02.SC2Map', 'TTosh03A.SC2Map', 'THorner03.SC2Map', 'THorner04.SC2Map', 'THorner05S.SC2Map', 'TTychus03.SC2Map', 'TTychus02.SC2Map', 'TZeratul01.SC2Map', 'TZeratul02.SC2Map', 'TZeratul03.SC2Map', 'TZeratul04.SC2Map', 'THanson02.SC2Map', 'THanson03A.SC2Map', 'THanson03B.SC2Map', 'TTychus04.SC2Map', 'TTychus05.SC2Map', 'TTosh03B.SC2Map', 'TValerian01.SC2Map', 'TValerian02B.SC2Map', 'TValerian02A.SC2Map']
+MAPS = ['TRaynor01.SC2Map', 'TRaynor02.SC2Map', 'TRaynor03.SC2Map', 'TTychus01.SC2Map', 'TTosh01.SC2Map', 'THanson01.SC2Map', 'TTosh02.SC2Map', 'THorner01.SC2Map', 'THorner02.SC2Map', 'TTosh03A.SC2Map', 'THorner03.SC2Map', 'THorner04.SC2Map', 'THorner05S.SC2Map', 'TTychus03.SC2Map', 'TTychus02.SC2Map', 'TZeratul01.SC2Map', 'TZeratul02.SC2Map', 'TZeratul03.SC2Map', 'TZeratul04.SC2Map', 'THanson02.SC2Map', 'THanson03A.SC2Map', 'THanson03B.SC2Map', 'TTychus04.SC2Map', 'TTychus05.SC2Map', 'TTosh03B.SC2Map', 'TValerian01.SC2Map', 'TValerian02B.SC2Map', 'TValerian02A.SC2Map', 'TValerian03.SC2Map']
 NO_ALLY_MAPS = {'TValerian02A.SC2Map', 'TTosh03A.SC2Map', 'TTosh03B.SC2Map', 'THorner05S.SC2Map', 'TZeratul01.SC2Map', 'TZeratul02.SC2Map'}
 LOCALES = ['enus', 'dede', 'eses', 'esmx', 'frfr', 'itit', 'plpl', 'ptbr', 'ruru', 'zhcn', 'zhtw']
 DEPS = ['core.sc2mod', 'liberty.sc2mod', 'liberty.sc2campaign', 'libertystory.sc2campaign']
@@ -101,6 +101,7 @@ def ally_names(m, name):
     if name in NO_ALLY_MAPS: return  # 영웅 미션: 동맹 플레이어 칸을 쓰지 않음 (0.10.1 탈옥, 8·9번은 원작 레이너 특공대)
     allies = {10: '정화자', 11: '원시저그'} if name == 'TRaynor03.SC2Map' else {8: '정화자', 9: '원시저그'}
     if name == 'TZeratul03.SC2Map': allies = {7: '댈람', 8: '정화자', 9: '네라짐'}  # 0.18.1 AI 동맹 셋
+    if name == 'TValerian03.SC2Map': allies[10] = '자치령'
     if name == 'TValerian01.SC2Map': allies = {8: '정화자', 9: '원시저그', 14: '자치령'}  # 0.25.1 자치령 AI 동맹
     if name == 'TZeratul04.SC2Map': allies = {11: '테란 생존자', 12: '원시저그', 13: '댈람', 14: '정화자', 15: '탈다림'}  # 0.19.1 AI 동맹 다섯
     ids = [int(x.group(1)[0]) for x in re.finditer(rb'([\x01-\x0f])[\x01-\x03]\x00\x00\x00.{4}(?:Terr|Zerg|Prot|Neut)',
