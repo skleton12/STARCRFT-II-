@@ -8,9 +8,10 @@ User 2026-12-08: "난 건설로봇이 여러 건물 건설하는걸 생각했는
   Dominion's money is never Raynor's). Spots are searched near planned points.
 - Fallbacks: order refused or no building 30 s after the order -> a construction site is placed and
   pushed along; a site with no progress for 10 s is pushed +7% per 2 s; 150 s after start everything
-  left is finished (phase 2 only).
-- Production from every finished building (every 20 s, cap 50): each barracks 2 marines + marauder or
-  medic, factory siege tank / 2 hellions, starport medivac / viking / banshee. Lost buildings are
+  left is finished (phase 2 only), checking for real SCV construction before placing a fallback.
+- Production every 20 s (army cap 60): each finished barracks needs five free slots and spawns
+  3 marines, 1 marauder, and either 1 medic or 1 firebat, alternating each cycle. Factory production
+  alternates siege tank / 2 hellions and starport production cycles medivac / viking / banshee. Lost buildings are
   rebuilt by SCVs when the base is quiet; SCVs are topped up to 3 when quiet. SCVs are not army.
   All trial values.
 Usage: build_v0_25_4.py <0.25.3 zip> <new out zip>
@@ -238,14 +239,26 @@ void gf_rm25BuildTick (bool quiet) {
         if (p != null) { UnitCreate(1, "SCV", 0, gv_rm25Dom, p, 270.0); }
     }
     for (i = 0; i < gv_rm25BN; i += 1) {
-        if (gv_rm25BGone[i]) { continue; }
+        if (gv_rm25BGone[i]) {
+            if (gv_rm25Phase != 3) { continue; }
+            gv_rm25BGone[i] = false;
+            gv_rm25B[i] = null;
+            gv_rm25BAsk[i] = 0.0;
+        }
         u = gv_rm25B[i];
         if (force) {
             // codex: the deadline is a hard bound — every unfinished job is finished now.
             if (u == null || !UnitIsAlive(u)) {
                 gv_rm25B[i] = null;
-                gf_rm25Fake(i);
-                u = gv_rm25B[i];
+                u = gf_rm25Found(i);
+                if (u != null) {
+                    gf_rm25Track(i, u);
+                    gv_rm25BReal[i] = true;
+                }
+                else {
+                    gf_rm25Fake(i);
+                    u = gv_rm25B[i];
+                }
                 if (u == null) { gv_rm25BGone[i] = true; continue; }
             }
             if (UnitTestState(u, c_unitStateUnderConstruction)) { gf_rm25Finish(i); u = gv_rm25B[i]; }
@@ -310,17 +323,18 @@ int gf_rm25Spawn (int i, string k, int n) {
 }
 
 void gf_rm25Make () {
-    // 0.25.4: every finished production building makes units (trial values, cap 50).
+    // 0.25.4: every finished production building makes units (trial values, cap 60).
     int i;
     int have;
     if (GameGetMissionTime() < gv_rm25NextMake) { return; }
     gv_rm25NextMake = GameGetMissionTime() + 20.0;
     have = UnitGroupCount(gf_rm25Army(), c_unitCountAlive);
     for (i = 1; i <= 3; i += 1) {
-        if (!gf_rm25Ready(i) || have + 3 > gv_rm25Cap) { continue; }
-        have += gf_rm25Spawn(i, "Marine", 2);
-        if (ModI(gv_rm25MakeN + i, 2) == 0) { have += gf_rm25Spawn(i, "Marauder", 1); }
-        else { have += gf_rm25Spawn(i, "Medic", 1); }
+        if (!gf_rm25Ready(i) || have + 5 > gv_rm25Cap) { continue; }
+        have += gf_rm25Spawn(i, "Marine", 3);
+        have += gf_rm25Spawn(i, "Marauder", 1);
+        if (ModI(gv_rm25MakeN + i, 2) == 0) { have += gf_rm25Spawn(i, "Medic", 1); }
+        else { have += gf_rm25Spawn(i, "Firebat", 1); }
     }
     if (gf_rm25Ready(4) && have + 2 <= gv_rm25Cap) {
         if (ModI(gv_rm25MakeN, 2) == 0) { have += gf_rm25Spawn(4, "SiegeTank", 1); }
@@ -348,7 +362,7 @@ def script(raw):
     L = lambda s: s.replace('\n', nl)
     assert 'gf_rm25Job' not in t
     t = rep(t, L(DECL_OLD), L(DECL_NEW))
-    t = rep(t, L('const int gv_rm25Cap = 40;\n'), L('const int gv_rm25Cap = 50;\n'))
+    t = rep(t, L('const int gv_rm25Cap = 40;\n'), L('const int gv_rm25Cap = 60;\n'))
     # SCVs are builders, not army.
     F0 = 'UnitFilter(0, 0, (1 << c_targetFilterStructure) | (1 << c_targetFilterMissile), (1 << (c_targetFilterDead - 32)) | (1 << (c_targetFilterHidden - 32))), 0)'
     F1 = F0.replace('(1 << c_targetFilterMissile)', '(1 << c_targetFilterMissile) | (1 << c_targetFilterWorker)')
