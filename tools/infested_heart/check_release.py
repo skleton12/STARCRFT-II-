@@ -98,7 +98,7 @@ except ImportError:
 
 
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31|32|33)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31|32|33|34)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -146,11 +146,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -322,6 +322,9 @@ def check(pkg, base, reference, audit):
     if version_tuple >= (0, 1, 32):  # 0.1.32: 부화장 변이 완료 → 사령부 감염 완료로 바꾼 원본 트리거
         from build_v0132 import BLOCK_NEW, BLOCK_OLD, TAIL_NEW, TAIL_OLD
         expected_base = expected_base.replace(BLOCK_OLD, BLOCK_NEW, 1).replace(TAIL_OLD, TAIL_NEW, 1)
+    if version_tuple >= (0, 1, 34):  # 0.1.34: 사령부 감염이 먼저면 부화장 안내 생략
+        from build_v0134 import TEACH_NEW, TEACH_OLD
+        expected_base = expected_base.replace(TEACH_OLD, TEACH_NEW, 1)
     require(restored_text == expected_base,
             "원본 Galaxy 및 허용된 UI 정리 변경 일치")
     if void:
