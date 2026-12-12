@@ -91,8 +91,14 @@ def use_v0124():
     INFESTED_SCV, INFESTED_MARINE = "IH_InfestedSCV", "InfestedTerranCampaign"
 
 
+try:
+    from build_v0128 import PORT as LIBERTY_PORT
+except ImportError:
+    LIBERTY_PORT = ()
+
+
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -101,11 +107,13 @@ def original_script(text):
     return original, module
 
 
-def read_reference(root, void=False, no_coop=False):
+def read_reference(root, void=False, no_coop=False, no_liberty=False):
     index = defaultdict(lambda: defaultdict(list))
     for layer in (*LAYER_PATHS, *VOID_LAYERS) if void else LAYER_PATHS:
         if no_coop and "starcoop" in layer:
             continue
+        if no_liberty and layer.startswith("campaigns/liberty"):
+            continue  # 0.1.28: 이 맵 의존성에는 자날 캠페인이 없다 (감염 건물 미정의 원인)
         directory = root / layer / "base.sc2data/GameData"
         if not void and not directory.is_dir() and layer in {"mods/voidmulti.sc2mod", "campaigns/void.sc2campaign"}:
             continue  # 0.1.21 감사 때 준비한 최소 미러도 읽는다.
@@ -138,14 +146,14 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
-    external, natives = read_reference(reference, void, no_coop)
+    external, natives = read_reference(reference, void, no_coop, version_tuple >= (0, 1, 28))
     from build_v0122 import update_header
 
     if void:
@@ -254,7 +262,7 @@ def check(pkg, base, reference, audit):
             child.tag == "CardLayouts" or (rid == "SICommandCenter" and child.tag == "AbilArray")
             for child in node)
         source_record = external[kind].get(rid, [])
-        imported = bool(source_record)
+        imported = bool(source_record) or (rid in LIBERTY_PORT and version_tuple >= (0, 1, 28))
         allow_patch = allow_patch or (BUILDINGS is not SI_BUILDINGS and kind == "unit" and rid == "InfestedCC")
         require(rid.startswith("IH_") or allow_patch or imported, f"공용 또는 원본 레코드 변경 {kind}:{rid}")
         require(not LOCK.search(ET.tostring(node, encoding="unicode")), f"사령관 레벨 잠금 {rid}")
@@ -378,14 +386,16 @@ def check(pkg, base, reference, audit):
             "영웅 속성")
     require(hero is not None and hero.find('./AbilArray[@Link="IH_InfectionSpores"]') is not None
             and hero.find('./AbilArray[@Link="FungalGrowth"]') is None, "영웅 전용 감염 포자")
-    require(all(src in external["unit"] and dst in external["unit"]
+    def unit_nodes(unit_id):  # 0.1.28: 자날 감염 건물은 맵 안에 정의
+        return external["unit"].get(unit_id, []) + ([local["unit"][unit_id]] if unit_id in local["unit"] else [])
+    require(all(unit_nodes(src) and unit_nodes(dst)
                 and f'if (original == "{src}") {{ return "{dst}"; }}' in module
                 for src, dst in BUILDINGS.items()), "감염 건물 대응")
     for source, target in BUILDINGS.items():
         footprint_sizes = []
         for unit_id in (source, target):
             size = None
-            for node in reversed(external["unit"].get(unit_id, [])):
+            for node in reversed(unit_nodes(unit_id)):
                 footprint = node.find("Footprint")
                 if footprint is not None:
                     size = re.search(r"\d+x\d+", footprint.get("value", ""))
