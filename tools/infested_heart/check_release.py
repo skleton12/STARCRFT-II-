@@ -138,9 +138,10 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24"}
-    no_coop = version == "0.1.24"  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25"}
+    hots_slot = version == "0.1.25"  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    no_coop = version in {"0.1.24", "0.1.25"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
     external, natives = read_reference(reference, void, no_coop)
@@ -149,7 +150,7 @@ def check(pkg, base, reference, audit):
     if void:
         from build_v0123 import (DEPENDENCIES, LAUNCH_MAP, RESTORE_UI, UI_HELPER,
                                  patch_docinfo, patch_ui, replace_dependencies)
-        package_map = LAUNCH_MAP
+        package_map = MAP if hots_slot else LAUNCH_MAP
     else:
         package_map = MAP
     require(pkg.name == OUTPUT_NAME, "배포 파일명")
@@ -158,7 +159,7 @@ def check(pkg, base, reference, audit):
     if void:
         files = {MAP + n[len(package_map):] if n.startswith(package_map) else n: data
                  for n, data in files.items()}
-    require(meta.get("campaign") == ("LotV" if void else "HotS"), "캠페인 metadata")
+    require(meta.get("campaign") == ("LotV" if void and not hots_slot else "HotS"), "캠페인 metadata")
     require(all(files.get(n) == data for n, data in preserved.items()
                 if n not in {MAP + "documentheader", DATA + "sounddata.xml"}),
             "원본 12월 10일 파일 보존")
