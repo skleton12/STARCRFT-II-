@@ -92,7 +92,7 @@ def use_v0124():
 
 
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -138,10 +138,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25"}
-    hots_slot = version == "0.1.25"  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
-    no_coop = version in {"0.1.24", "0.1.25"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26"}
+    hots_slot = version in {"0.1.25", "0.1.26"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    version_tuple = tuple(int(x) for x in version.split("."))
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
     external, natives = read_reference(reference, void, no_coop)
@@ -357,10 +358,18 @@ def check(pkg, base, reference, audit):
             if re.search(rf"\b{fn}\((?:[^,()]*,){{{index}}}\s*$", prefix):
                 require(exists("unit", match[1]), f"Galaxy 생성/허용 유닛 미정의 {match[1]}")
 
-    require("c_unitCreateIgnorePlacement" not in module and "UnitTypePlacementFromPoint(" in module,
-            "유닛 생성 배치 검사")
-    require("UnitTypePlacementTestsFromPoint(" in module and "c_unitPropLifePercent" in module
-            and "UnitAddOnChild(" in module, "건물 교체 위치·체력·부속 처리")
+    fixed_convert = version_tuple >= (0, 1, 26)  # 0.1.26: 감염 교체만 같은 자리 배치 무시 (감염 풀림 버그 수정)
+    if fixed_convert:
+        convert = module[module.index("bool IH_Convert("):module.index("bool IH_CheckWorker(")]
+        require(module.count("c_unitCreateIgnorePlacement") == 1 and "c_unitCreateIgnorePlacement" in convert
+                and "UnitTypePlacementFromPoint(" in module, "유닛 생성 배치 검사")
+        require("c_unitPropLifePercent" in convert and "UnitAddOnChild(" in convert
+                and "UnitTypePlacementTestsFromPoint(" not in convert, "건물 교체 위치·체력·부속 처리")
+    else:
+        require("c_unitCreateIgnorePlacement" not in module and "UnitTypePlacementFromPoint(" in module,
+                "유닛 생성 배치 검사")
+        require("UnitTypePlacementTestsFromPoint(" in module and "c_unitPropLifePercent" in module
+                and "UnitAddOnChild(" in module, "건물 교체 위치·체력·부속 처리")
     require("AchievementsDisable(" in module, "업적 비활성화")
     require("TriggerAddEventUnitTrainProgress(" in module and "c_unitProgressStageComplete" in module,
             "SCV 생산 완료 이벤트")
@@ -395,7 +404,7 @@ def check(pkg, base, reference, audit):
                               payload), "이전 건물 감염 방식 잔존")
         channel = local["effect"].get("IH_InfestChannel")
         require(channel is not None and all(channel.find(xpath) is not None for xpath in (
-            './Flags[@index="Channeled"][@value="1"]', './PeriodCount[@value="150"]',
+            './Flags[@index="Channeled"][@value="1"]', f'./PeriodCount[@value="{50 if version_tuple >= (0, 1, 26) else 150}"]',
             './PeriodicPeriodArray[@value="0.2"]', './PeriodicValidator[@value="IH_InfestTarget"]',
             './ExpireEffect[@value="IH_ApplyInfestation"]')), "자날 감염 채널 및 완료 조건")
         target = local["validator"].get("IH_InfestTarget")
