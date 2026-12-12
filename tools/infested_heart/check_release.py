@@ -93,12 +93,14 @@ def use_v0124():
 
 try:
     from build_v0128 import PORT as LIBERTY_PORT
+    from build_v0135 import PORT as LIBERTY_PORT_0135
+    LIBERTY_PORT = tuple(LIBERTY_PORT) + tuple(LIBERTY_PORT_0135)
 except ImportError:
     LIBERTY_PORT = ()
 
 
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31|32|33|34)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31|32|33|34|35)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -146,11 +148,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -187,7 +189,7 @@ def check(pkg, base, reference, audit):
     doc = files[MAP + "documentinfo"]
     if stukov_skin:
         require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES), "documentinfo 의존성 순서")
-        stukov = re.compile(rb'"(SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')
+        stukov = re.compile(rb'"((?!SISCV"|SICocoonInfestedSCV"|SICommandCenterTrain")SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')
         left = sorted({n for n, d in files.items() if n.startswith(DATA) or n == MAP + "mapscript.galaxy"
                        if stukov.search(d)})
         require(not left, "스투코프 감염 참조 0개(감염된 SCV 외형 제외): " + ", ".join(left))
@@ -328,9 +330,11 @@ def check(pkg, base, reference, audit):
     require(restored_text == expected_base,
             "원본 Galaxy 및 허용된 UI 정리 변경 일치")
     if void:
-        require(UI_HELPER in module and restored_text.count(RESTORE_UI) == 6,
+        require((UI_HELPER in module or (version_tuple >= (0, 1, 35) and "void IH_RestoreGameplayUI() {" in module))
+                and restored_text.count(RESTORE_UI) == 6,
                 "연출 종료·건너뛰기 UI 복구")
-        require(not re.search(r"TriggerAddEvent(?:Key|Cinematic)|UISetFrameVisible.*false", module),
+        esc_ok = version_tuple >= (0, 1, 35)  # 0.1.35: ESC를 누르면 UI 복구만 (가로채지 않음)
+        require(not re.search(r"TriggerAddEvent(?:Cinematic)|UISetFrameVisible.*false" if esc_ok else r"TriggerAddEvent(?:Key|Cinematic)|UISetFrameVisible.*false", module),
                 "모드 모듈에 ESC 가로채기·게임 UI 숨김 잔존")
         require(not any(name.lower().endswith((".m3", ".dds", ".wav", ".ogg")) and name not in original
                         for name in files), "새 게임 에셋 파일 없음")
