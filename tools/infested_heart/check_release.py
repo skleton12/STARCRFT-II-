@@ -16,9 +16,11 @@ LAYER_PATHS = (
     "mods/liberty.sc2mod",
     "mods/swarm.sc2mod",
     "mods/void.sc2mod",
-    "mods/starcoop/starcoop.sc2mod",
+    "mods/voidmulti.sc2mod",
     "campaigns/swarm.sc2campaign",
     "campaigns/swarmstory.sc2campaign",
+    "campaigns/void.sc2campaign",
+    "mods/starcoop/starcoop.sc2mod",
 )
 LOCK = re.compile(r"(?:Stukov|Swann|Raynor|Kerrigan|Artanis|Karax|Zagara|Vorazun|Dehaka|Fenix|Nova)Level\d+", re.I)
 XML_REFS = {
@@ -75,7 +77,7 @@ def lines(data):
 
 
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.21\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -88,6 +90,8 @@ def read_reference(root):
     index = defaultdict(lambda: defaultdict(list))
     for layer in LAYER_PATHS:
         directory = root / layer / "base.sc2data/GameData"
+        if not directory.is_dir() and layer in {"mods/voidmulti.sc2mod", "campaigns/void.sc2campaign"}:
+            continue  # 0.1.21 감사 때 준비한 최소 미러도 읽는다.
         if not directory.is_dir():
             raise ValueError(f"카탈로그 층 없음 {directory}")
         for path in sorted(directory.glob("*.xml")):
@@ -120,9 +124,18 @@ def check(pkg, base, reference, audit):
     require(all(n == "metadata.txt" or (n.startswith(MAP) and ".." not in PurePosixPath(n).parts)
                 for n in files), "ZIP 맵 경로")
     meta = lines(files["metadata.txt"])
-    require(meta.get("version") == "0.1.21", "metadata 버전 0.1.21")
+    version = meta.get("version")
+    require(version == "0.1.22", "metadata 버전 0.1.22")
+    modern = version == "0.1.22"
+    if modern:
+        from build_v0122 import update_header
     require(meta.get("campaign") == "HotS", "군단의 심장 캠페인 metadata")
-    require(all(files.get(n) == data for n, data in preserved.items()), "원본 12월 10일 파일 보존")
+    require(all(files.get(n) == data for n, data in preserved.items()
+                if not modern or n not in {MAP + "documentheader", DATA + "sounddata.xml"}),
+            "원본 12월 10일 파일 보존")
+    if modern:
+        require(files.get(MAP + "documentheader") == update_header(original[MAP + "documentheader"]),
+                "바이너리 헤더 협동전 의존성")
     require(files.get(MAP + "banklist.xml") == original[MAP + "banklist.xml"], "원본 banklist 보존")
     dependency = b"        <Value>file:Mods/StarCoop/StarCoop.SC2Mod</Value>\r\n"
     doc = files[MAP + "documentinfo"]
@@ -166,6 +179,7 @@ def check(pkg, base, reference, audit):
                 continue
             local[kind][rid] = node
             if rid not in baseline or record_shape(node) != record_shape(baseline[rid]):
+                require(not modern or rid not in baseline, f"원본 맵 레코드 변경 {kind}:{rid}")
                 changes.append((kind, rid, node))
         require(baseline.keys() <= ids.keys(), f"원본 카탈로그 레코드 삭제 {kind}")
 
@@ -191,7 +205,9 @@ def check(pkg, base, reference, audit):
         allow_patch = kind == "unit" and rid in LOCKED_BUTTONS and all(
             child.tag == "CardLayouts" or (rid == "SICommandCenter" and child.tag == "AbilArray")
             for child in node)
-        require(rid.startswith("IH_") or allow_patch, f"공용 또는 원본 레코드 변경 {kind}:{rid}")
+        source_record = external[kind].get(rid, [])
+        imported = modern and bool(source_record)
+        require(rid.startswith("IH_") or allow_patch or imported, f"공용 또는 원본 레코드 변경 {kind}:{rid}")
         require(not LOCK.search(ET.tostring(node, encoding="unicode")), f"사령관 레벨 잠금 {rid}")
         parent = node.get("parent")
         require(exists(kind, parent), f"미정의 부모 {kind}:{rid} → {parent}")
@@ -201,7 +217,7 @@ def check(pkg, base, reference, audit):
             parents = [local[kind].get(parent), *external[kind].get(parent, [])]
             require(not any(p is not None and p.get("unitName") and not p.get("default") for p in parents),
                     f"실제 유닛 액터 상속 {rid} → {parent}")
-            if node.tag == "CActorUnit":
+            if node.tag == "CActorUnit" and not imported:
                 redundant = [e for e in node.findall("On") if e.get("Terms", "").startswith("UnitBirth.")
                              and e.get("Send") == "Create"]
                 require(not redundant, f"상속된 UnitBirth Create 중복 {rid}")
@@ -316,7 +332,7 @@ def check(pkg, base, reference, audit):
     overlay = local["actor"].get("IH_InfestationVisual")
     require(overlay is not None and overlay.find("HostSiteOps") is not None
             and not re.search(r"\bActor(?:Create|CreateAtPoint|SendToGame)\(", module), "대상 부착형 감염 연출")
-    for building, indexes in LOCKED_BUTTONS.items():
+    for building, indexes in (() if modern else LOCKED_BUTTONS.items()):
         patches = local["unit"].get(building)
         removed = {int(item.get("index")) for item in patches.findall(".//LayoutButtons")
                    if item.get("removed") == "1"} if patches is not None else set()
@@ -332,9 +348,94 @@ def check(pkg, base, reference, audit):
     require("IH_MorphLarva" not in module and "IH_RESOURCES_PER_SECOND" not in module,
             "인계 범위 밖 애벌레 및 반복 지급 제거")
 
+    for details in check_infection_paths(local, external, resolves_model):
+        require(False, details)
+
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
     return failures, sorted(set(notes))
+
+
+def check_infection_paths(local, external, resolves_model):
+    """효과의 실행 링크만 따라가며 분기, 착탄, 사망 응답과 생성 결과를 검사한다."""
+    for ability, expected in {
+        "IH_InfectionSpores": {
+            "effect": {"IH_SporeLM", "IH_SporeSearch", "IH_SporeDamage", "IH_SporeDeath"},
+            "behavior": {"IH_SporeFungal", "IH_SporeMovement", "IH_InfectionSporesMark"},
+            "unit": {"IH_SporeMissile", "SIInfestedMarine", "InfestorTerran", "Broodling"},
+        },
+        "IH_InfestStructure": {
+            "effect": {"IH_VirophageLaunch", "IH_InfestImpact", "IH_InfestSpawn", "IH_InfestationComplete"},
+            "behavior": {"IH_Infesting"},
+            "unit": {"IH_VirophageMissile", "StukovInfestBroodling"},
+        },
+    }.items():
+        visited = set()
+        pending = [("abil", ability)]
+        effect_fields = {
+            "Effect", "EffectArray", "ImpactEffect", "InitialEffect", "PeriodicEffect",
+            "PeriodicEffectArray", "ExpireEffect", "FinalEffect", "SpawnEffect", "CaseDefault",
+        }
+        while pending:
+            kind, rid = pending.pop()
+            if (kind, rid) in visited:
+                continue
+            visited.add((kind, rid))
+            records = [local[kind][rid]] if rid in local[kind] else external[kind].get(rid, [])
+            if not records:
+                yield f"{ability} 사슬에 미정의 {kind} {rid}"
+                continue
+            if kind == "unit":
+                continue
+            for record in records:
+                for child in record.iter():
+                    if child.tag in effect_fields and child.get("value"):
+                        pending.append(("effect", child.get("value")))
+                    if child.tag in {"AreaArray", "CaseArray", "DeathResponse"} and child.get("Effect"):
+                        pending.append(("effect", child.get("Effect")))
+                    if child.tag in {"Behavior", "BehaviorLink"} and child.get("value"):
+                        pending.append(("behavior", child.get("value")))
+                    if child.tag in {"SpawnUnit", "AmmoUnit"} and child.get("value"):
+                        pending.append(("unit", child.get("value")))
+        for kind, targets in expected.items():
+            for rid in sorted(targets):
+                if (kind, rid) not in visited:
+                    yield f"{ability}에서 {rid}에 도달하지 못함"
+
+    for unit_id in ("IH_SporeMissile", "IH_VirophageMissile"):
+        unit = local["unit"].get(unit_id)
+        mover = unit.find("Mover") if unit is not None else None
+        if mover is None or mover.get("value") not in local["mover"]:
+            yield f"투사체 이동기 정의 없음 {unit_id}"
+        actor = next((item for item in local["actor"].values() if item.tag == "CActorMissile"
+                      and item.get("unitName") == unit_id), None)
+        if actor is None or not resolves_model(unit_id):
+            yield f"투사체 액터·모델 경로 없음 {unit_id}"
+
+    for rid in (*BUILDINGS.values(), "SISCV", "SIInfestedMarine"):
+        unit = local["unit"].get(rid)
+        actor = local["actor"].get(rid)
+        if unit is None or unit.find("Race") is None:
+            yield f"감염 유닛의 맵 내 정의 없음 {rid}"
+        if actor is None or actor.get("unitName") != rid:
+            yield f"감염 유닛의 맵 내 액터 없음 {rid}"
+            continue
+        model = actor.find("Model")
+        record = local["model"].get(model.get("value")) if model is not None else None
+        path = record.find("Model") if record is not None else None
+        if path is None or not re.fullmatch(r"Assets\\[^#]+\.m3", path.get("value", ""), re.I):
+            yield f"감염 유닛의 명시적 모델 경로 없음 {rid}"
+
+    mark = local["behavior"].get("IH_InfectionSporesMark")
+    if mark is None or mark.find('./MaxStackCount[@value="1"]') is None:
+        yield "포자 표식 최대 중첩 1 누락"
+    for suffix, expected_unit in (("Marine", "SIInfestedMarine"), ("Terran", "InfestorTerran"),
+                                  ("Protoss", "Broodling"), ("Zerg", "Broodling")):
+        spawn = local["effect"].get("IH_SporeSpawn" + suffix)
+        if spawn is None or spawn.find(f'./SpawnUnit[@value="{expected_unit}"]') is None or (
+                spawn.find('./SpawnCount[@value="1"]') is None or
+                spawn.find('./SpawnOwner[@Value="Caster"]') is None):
+            yield f"포자 사망 생성 1기 및 시전자 소유권 확인 실패 {suffix}"
 
 
 def main():
