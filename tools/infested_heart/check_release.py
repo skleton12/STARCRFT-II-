@@ -98,7 +98,7 @@ except ImportError:
 
 
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31|32|33)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -146,16 +146,20 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
             BUILDINGS["CommandCenter"] = "IH_InfestedCC"
-    external, natives = read_reference(reference, void, no_coop, version_tuple >= (0, 1, 28))
+        if version_tuple >= (0, 1, 33):  # 0.1.33: 나머지 감염 건물도 IH_ 전용
+            for key in [k for k in BUILDINGS if k != "CommandCenter"]:
+                BUILDINGS[key] = "IH_" + BUILDINGS[key]
+    stukov_skin = version_tuple >= (0, 1, 32)  # 0.1.32: 감염된 SCV 외형만 스투코프 (StarCoop 의존성 복귀)
+    external, natives = read_reference(reference, void, no_coop and not stukov_skin, version_tuple >= (0, 1, 28))
     from build_v0122 import update_header
 
     if void:
@@ -176,12 +180,18 @@ def check(pkg, base, reference, audit):
             "원본 12월 10일 파일 보존")
     header = update_header(original[MAP + "documentheader"])
     if void:
-        header = replace_dependencies(header, DEPENDENCIES[:2], DEPENDENCIES[1:] if no_coop else DEPENDENCIES)
+        header = replace_dependencies(header, DEPENDENCIES[:2], DEPENDENCIES[1:] if no_coop and not stukov_skin else DEPENDENCIES)
     require(files.get(MAP + "documentheader") == header, "바이너리 헤더 의존성 및 순서")
     require(files.get(MAP + "banklist.xml") == original[MAP + "banklist.xml"], "원본 banklist 보존")
     dependency = b"        <Value>file:Mods/StarCoop/StarCoop.SC2Mod</Value>\r\n"
     doc = files[MAP + "documentinfo"]
-    if no_coop:
+    if stukov_skin:
+        require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES), "documentinfo 의존성 순서")
+        stukov = re.compile(rb'"(SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')
+        left = sorted({n for n, d in files.items() if n.startswith(DATA) or n == MAP + "mapscript.galaxy"
+                       if stukov.search(d)})
+        require(not left, "스투코프 감염 참조 0개(감염된 SCV 외형 제외): " + ", ".join(left))
+    elif no_coop:
         expected = patch_docinfo(original[MAP + "documentinfo"]).replace(dependency, b"", 1)
         require(dependency not in doc and doc == expected, "공허·군심 documentinfo 의존성 (StarCoop 없음)")
         require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES[1:]),
@@ -308,7 +318,11 @@ def check(pkg, base, reference, audit):
     restored_text, module = original_script(text)
     if not module:
         require(False, "Galaxy 모드 모듈 누락")
-    require(restored_text == (patch_ui(raw_base) if void else raw_base),
+    expected_base = patch_ui(raw_base) if void else raw_base
+    if version_tuple >= (0, 1, 32):  # 0.1.32: 부화장 변이 완료 → 사령부 감염 완료로 바꾼 원본 트리거
+        from build_v0132 import BLOCK_NEW, BLOCK_OLD, TAIL_NEW, TAIL_OLD
+        expected_base = expected_base.replace(BLOCK_OLD, BLOCK_NEW, 1).replace(TAIL_OLD, TAIL_NEW, 1)
+    require(restored_text == expected_base,
             "원본 Galaxy 및 허용된 UI 정리 변경 일치")
     if void:
         require(UI_HELPER in module and restored_text.count(RESTORE_UI) == 6,
@@ -508,6 +522,8 @@ def check_infection_paths(local, external, resolves_model, void):
             yield f"감염 유닛의 맵 내 액터 없음 {rid}"
             continue
         model = actor.find("Model")
+        if model is not None and model.get("value") == "SCV_Stukov_Coop":
+            continue  # 0.1.32: 협동전(StarCoop 의존성)의 스투코프 감염된 SCV 모델을 그대로 쓴다
         record = local["model"].get(model.get("value")) if model is not None else None
         path = record.find("Model") if record is not None else None
         if path is None or not re.fullmatch(r"Assets\\[^#]+\.m3", path.get("value", ""), re.I):
