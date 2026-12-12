@@ -8,7 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
-from build_v0121 import BUILDINGS, DATA, LOCALES, LOCKED_BUTTONS, MAP, OUTPUT_NAME, localized, restore
+from build_v0121 import BUILDINGS as SI_BUILDINGS, DATA, LOCALES, LOCKED_BUTTONS, MAP, OUTPUT_NAME, localized, restore
 
 
 LAYER_PATHS = (
@@ -79,8 +79,20 @@ def lines(data):
     return dict(line.split("=", 1) for line in data.decode("utf-8-sig").splitlines() if "=" in line)
 
 
+BUILDINGS = SI_BUILDINGS
+INFESTED_SCV, INFESTED_MARINE = "SISCV", "SIInfestedMarine"
+
+
+def use_v0124():
+    """0.1.24: 스투코프 대신 자날 캠페인 감염 건물 (사용자 2026-12-12)."""
+    global BUILDINGS, INFESTED_SCV, INFESTED_MARINE
+    from build_v0124 import BUILDINGS as V24
+    BUILDINGS = {src: V24[dst] for src, dst in SI_BUILDINGS.items()}
+    INFESTED_SCV, INFESTED_MARINE = "IH_InfestedSCV", "InfestedTerranCampaign"
+
+
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -89,9 +101,11 @@ def original_script(text):
     return original, module
 
 
-def read_reference(root, void=False):
+def read_reference(root, void=False, no_coop=False):
     index = defaultdict(lambda: defaultdict(list))
     for layer in (*LAYER_PATHS, *VOID_LAYERS) if void else LAYER_PATHS:
+        if no_coop and "starcoop" in layer:
+            continue
         directory = root / layer / "base.sc2data/GameData"
         if not void and not directory.is_dir() and layer in {"mods/voidmulti.sc2mod", "campaigns/void.sc2campaign"}:
             continue  # 0.1.21 감사 때 준비한 최소 미러도 읽는다.
@@ -124,9 +138,12 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23"}, "metadata 버전")
-    void = version == "0.1.23"
-    external, natives = read_reference(reference, void)
+    require(version in {"0.1.22", "0.1.23", "0.1.24"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24"}
+    no_coop = version == "0.1.24"  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    if no_coop:
+        use_v0124()
+    external, natives = read_reference(reference, void, no_coop)
     from build_v0122 import update_header
 
     if void:
@@ -147,12 +164,21 @@ def check(pkg, base, reference, audit):
             "원본 12월 10일 파일 보존")
     header = update_header(original[MAP + "documentheader"])
     if void:
-        header = replace_dependencies(header, DEPENDENCIES[:2], DEPENDENCIES)
+        header = replace_dependencies(header, DEPENDENCIES[:2], DEPENDENCIES[1:] if no_coop else DEPENDENCIES)
     require(files.get(MAP + "documentheader") == header, "바이너리 헤더 의존성 및 순서")
     require(files.get(MAP + "banklist.xml") == original[MAP + "banklist.xml"], "원본 banklist 보존")
     dependency = b"        <Value>file:Mods/StarCoop/StarCoop.SC2Mod</Value>\r\n"
     doc = files[MAP + "documentinfo"]
-    if void:
+    if no_coop:
+        expected = patch_docinfo(original[MAP + "documentinfo"]).replace(dependency, b"", 1)
+        require(dependency not in doc and doc == expected, "공허·군심 documentinfo 의존성 (StarCoop 없음)")
+        require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES[1:]),
+                "documentinfo 의존성 순서")
+        stukov = re.compile(rb'"(SI[A-Z]\w*|\w*Stukov\w*|\w*_COOP\w*)"')
+        left = sorted({n for n, d in files.items() if n.startswith(DATA) or n == MAP + "mapscript.galaxy"
+                       if stukov.search(d)})
+        require(not left, "스투코프 참조 0개: " + ", ".join(left))
+    elif void:
         expected = patch_docinfo(original[MAP + "documentinfo"])
         require(doc.count(dependency) == 1 and doc.replace(dependency, b"", 1) == expected,
                 "공허·군심·협동전 documentinfo 의존성")
@@ -227,6 +253,7 @@ def check(pkg, base, reference, audit):
             for child in node)
         source_record = external[kind].get(rid, [])
         imported = bool(source_record)
+        allow_patch = allow_patch or (BUILDINGS is not SI_BUILDINGS and kind == "unit" and rid == "InfestedCC")
         require(rid.startswith("IH_") or allow_patch or imported, f"공용 또는 원본 레코드 변경 {kind}:{rid}")
         require(not LOCK.search(ET.tostring(node, encoding="unicode")), f"사령관 레벨 잠금 {rid}")
         parent = node.get("parent")
@@ -343,7 +370,7 @@ def check(pkg, base, reference, audit):
             and hero.find('./AbilArray[@Link="FungalGrowth"]') is None, "영웅 전용 감염 포자")
     require(all(src in external["unit"] and dst in external["unit"]
                 and f'if (original == "{src}") {{ return "{dst}"; }}' in module
-                for src, dst in BUILDINGS.items()), "스투코프 건물 대응")
+                for src, dst in BUILDINGS.items()), "감염 건물 대응")
     for source, target in BUILDINGS.items():
         footprint_sizes = []
         for unit_id in (source, target):
@@ -395,7 +422,7 @@ def check_infection_paths(local, external, resolves_model, void):
         "IH_InfectionSpores": {
             "effect": {"IH_SporeLM", "IH_SporeSearch", "IH_SporeDamage", "IH_SporeDeath"},
             "behavior": {"IH_SporeFungal", "IH_SporeMovement", "IH_InfectionSporesMark"},
-            "unit": {"IH_SporeMissile", "SIInfestedMarine", "InfestorTerran", "Broodling"},
+            "unit": {"IH_SporeMissile", INFESTED_MARINE, "InfestorTerran", "Broodling"},
         },
         "IH_InfestStructure": {
             "effect": {"IH_InfestChannel", "IH_VileStreamLM", "IH_VileStreamImpact",
@@ -450,7 +477,7 @@ def check_infection_paths(local, external, resolves_model, void):
         if actor is None or not resolves_model(unit_id):
             yield f"투사체 액터·모델 경로 없음 {unit_id}"
 
-    for rid in (*BUILDINGS.values(), "SISCV", "SIInfestedMarine"):
+    for rid in ((INFESTED_SCV,) if BUILDINGS is not SI_BUILDINGS else (*BUILDINGS.values(), "SISCV", "SIInfestedMarine")):
         unit = local["unit"].get(rid)
         actor = local["actor"].get(rid)
         if unit is None or unit.find("Race") is None:
@@ -467,7 +494,7 @@ def check_infection_paths(local, external, resolves_model, void):
     mark = local["behavior"].get("IH_InfectionSporesMark")
     if mark is None or mark.find('./MaxStackCount[@value="1"]') is None:
         yield "포자 표식 최대 중첩 1 누락"
-    for suffix, expected_unit in (("Marine", "SIInfestedMarine"), ("Terran", "InfestorTerran"),
+    for suffix, expected_unit in (("Marine", INFESTED_MARINE), ("Terran", "InfestorTerran"),
                                   ("Protoss", "Broodling"), ("Zerg", "Broodling")):
         spawn = local["effect"].get("IH_SporeSpawn" + suffix)
         if spawn is None or spawn.find(f'./SpawnUnit[@value="{expected_unit}"]') is None or (
