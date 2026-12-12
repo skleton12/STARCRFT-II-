@@ -22,9 +22,12 @@ LAYER_PATHS = (
     "campaigns/void.sc2campaign",
     "mods/starcoop/starcoop.sc2mod",
 )
+VOID_LAYERS = ("campaigns/liberty.sc2campaign", "campaigns/libertystory.sc2campaign",
+               "campaigns/voidstory.sc2campaign")
 LOCK = re.compile(r"(?:Stukov|Swann|Raynor|Kerrigan|Artanis|Karax|Zagara|Vorazun|Dehaka|Fenix|Nova)Level\d+", re.I)
 XML_REFS = {
     "Effect": "effect", "EffectArray": "effect", "CursorEffect": "effect",
+    "PeriodicValidator": "validator", "Mover": "mover",
     "PeriodicEffect": "effect", "PeriodicEffectArray": "effect", "ExpireEffect": "effect",
     "InitialEffect": "effect", "ImpactEffect": "effect",
     "AbilArray": "abil", "AbilCmd": "abil", "Behavior": "behavior",
@@ -77,7 +80,7 @@ def lines(data):
 
 
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -86,11 +89,11 @@ def original_script(text):
     return original, module
 
 
-def read_reference(root):
+def read_reference(root, void=False):
     index = defaultdict(lambda: defaultdict(list))
-    for layer in LAYER_PATHS:
+    for layer in (*LAYER_PATHS, *VOID_LAYERS) if void else LAYER_PATHS:
         directory = root / layer / "base.sc2data/GameData"
-        if not directory.is_dir() and layer in {"mods/voidmulti.sc2mod", "campaigns/void.sc2campaign"}:
+        if not void and not directory.is_dir() and layer in {"mods/voidmulti.sc2mod", "campaigns/void.sc2campaign"}:
             continue  # 0.1.21 감사 때 준비한 최소 미러도 읽는다.
         if not directory.is_dir():
             raise ValueError(f"카탈로그 층 없음 {directory}")
@@ -115,32 +118,49 @@ def check(pkg, base, reference, audit):
             failures.append(message)
 
     original, preserved, _ = restore(base)
-    external, natives = read_reference(reference)
     with ZipFile(pkg) as archive:
         require(archive.testzip() is None, "ZIP CRC")
         files = {i.filename: archive.read(i) for i in archive.infolist() if not i.is_dir()}
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
-    require(pkg.name == OUTPUT_NAME, "배포 파일명")
-    require(all(n == "metadata.txt" or (n.startswith(MAP) and ".." not in PurePosixPath(n).parts)
-                for n in files), "ZIP 맵 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version == "0.1.22", "metadata 버전 0.1.22")
-    modern = version == "0.1.22"
-    if modern:
-        from build_v0122 import update_header
-    require(meta.get("campaign") == "HotS", "군단의 심장 캠페인 metadata")
+    require(version in {"0.1.22", "0.1.23"}, "metadata 버전")
+    void = version == "0.1.23"
+    external, natives = read_reference(reference, void)
+    from build_v0122 import update_header
+
+    if void:
+        from build_v0123 import (DEPENDENCIES, LAUNCH_MAP, RESTORE_UI, UI_HELPER,
+                                 patch_docinfo, patch_ui, replace_dependencies)
+        package_map = LAUNCH_MAP
+    else:
+        package_map = MAP
+    require(pkg.name == OUTPUT_NAME, "배포 파일명")
+    require(all(n == "metadata.txt" or (n.startswith(package_map) and ".." not in PurePosixPath(n).parts)
+                for n in files), "ZIP 맵 경로")
+    if void:
+        files = {MAP + n[len(package_map):] if n.startswith(package_map) else n: data
+                 for n, data in files.items()}
+    require(meta.get("campaign") == ("LotV" if void else "HotS"), "캠페인 metadata")
     require(all(files.get(n) == data for n, data in preserved.items()
-                if not modern or n not in {MAP + "documentheader", DATA + "sounddata.xml"}),
+                if n not in {MAP + "documentheader", DATA + "sounddata.xml"}),
             "원본 12월 10일 파일 보존")
-    if modern:
-        require(files.get(MAP + "documentheader") == update_header(original[MAP + "documentheader"]),
-                "바이너리 헤더 협동전 의존성")
+    header = update_header(original[MAP + "documentheader"])
+    if void:
+        header = replace_dependencies(header, DEPENDENCIES[:2], DEPENDENCIES)
+    require(files.get(MAP + "documentheader") == header, "바이너리 헤더 의존성 및 순서")
     require(files.get(MAP + "banklist.xml") == original[MAP + "banklist.xml"], "원본 banklist 보존")
     dependency = b"        <Value>file:Mods/StarCoop/StarCoop.SC2Mod</Value>\r\n"
     doc = files[MAP + "documentinfo"]
-    require(doc.count(dependency) == 1 and doc.replace(dependency, b"", 1) == original[MAP + "documentinfo"],
-            "군심 의존성 원본 보존 및 협동전 의존성 1회")
+    if void:
+        expected = patch_docinfo(original[MAP + "documentinfo"])
+        require(doc.count(dependency) == 1 and doc.replace(dependency, b"", 1) == expected,
+                "공허·군심·협동전 documentinfo 의존성")
+        require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES),
+                "documentinfo 의존성 순서")
+    else:
+        require(doc.count(dependency) == 1 and doc.replace(dependency, b"", 1) == original[MAP + "documentinfo"],
+                "군심 및 협동전 documentinfo 의존성")
 
     ko = lines(files[localized("kokr", "gamestrings")])
     base_ko = lines(original[localized("kokr", "gamestrings")])
@@ -179,7 +199,7 @@ def check(pkg, base, reference, audit):
                 continue
             local[kind][rid] = node
             if rid not in baseline or record_shape(node) != record_shape(baseline[rid]):
-                require(not modern or rid not in baseline, f"원본 맵 레코드 변경 {kind}:{rid}")
+                require(rid not in baseline, f"원본 맵 레코드 변경 {kind}:{rid}")
                 changes.append((kind, rid, node))
         require(baseline.keys() <= ids.keys(), f"원본 카탈로그 레코드 삭제 {kind}")
 
@@ -206,7 +226,7 @@ def check(pkg, base, reference, audit):
             child.tag == "CardLayouts" or (rid == "SICommandCenter" and child.tag == "AbilArray")
             for child in node)
         source_record = external[kind].get(rid, [])
-        imported = modern and bool(source_record)
+        imported = bool(source_record)
         require(rid.startswith("IH_") or allow_patch or imported, f"공용 또는 원본 레코드 변경 {kind}:{rid}")
         require(not LOCK.search(ET.tostring(node, encoding="unicode")), f"사령관 레벨 잠금 {rid}")
         parent = node.get("parent")
@@ -249,7 +269,15 @@ def check(pkg, base, reference, audit):
     restored_text, module = original_script(text)
     if not module:
         require(False, "Galaxy 모드 모듈 누락")
-    require(restored_text == raw_base, "원본 Galaxy 트리거·목표·공세 코드 일치")
+    require(restored_text == (patch_ui(raw_base) if void else raw_base),
+            "원본 Galaxy 및 허용된 UI 정리 변경 일치")
+    if void:
+        require(UI_HELPER in module and restored_text.count(RESTORE_UI) == 6,
+                "연출 종료·건너뛰기 UI 복구")
+        require(not re.search(r"TriggerAddEvent(?:Key|Cinematic)|UISetFrameVisible.*false", module),
+                "모드 모듈에 ESC 가로채기·게임 UI 숨김 잔존")
+        require(not any(name.lower().endswith((".m3", ".dds", ".wav", ".ogg")) and name not in original
+                        for name in files), "새 게임 에셋 파일 없음")
     require(text.count("    IH_Start();") == 1, "도입 초기화 호출 1회")
     script = TOKENS.sub(lambda m: ("s" if m[0].startswith('"') else " ") + " " * (len(m[0]) - 1), module)
     delimiters = {")": "(", "}": "{", "]": "["}
@@ -329,26 +357,31 @@ def check(pkg, base, reference, audit):
         require(footprint_sizes[0] is not None and footprint_sizes[0] == footprint_sizes[1],
                 f"감염 건물 발판 크기 {source} → {target}")
 
-    overlay = local["actor"].get("IH_InfestationVisual")
-    require(overlay is not None and overlay.find("HostSiteOps") is not None
-            and not re.search(r"\bActor(?:Create|CreateAtPoint|SendToGame)\(", module), "대상 부착형 감염 연출")
-    for building, indexes in (() if modern else LOCKED_BUTTONS.items()):
-        patches = local["unit"].get(building)
-        removed = {int(item.get("index")) for item in patches.findall(".//LayoutButtons")
-                   if item.get("removed") == "1"} if patches is not None else set()
-        for reference_unit in external["unit"].get(building, []):
-            cards = reference_unit.findall("CardLayouts")
-            if not cards:
-                continue
-            buttons = cards[0].findall("LayoutButtons")
-            locks = {i for i, item in enumerate(buttons)
-                     if LOCK.search(item.get("Requirements", "")) or "Mastery" in item.get("Requirements", "")}
-            require(locks <= removed and set(indexes) <= removed, f"협동전 잠금 카드 잔존 {building}")
+    require(not re.search(r"\bActor(?:Create|CreateAtPoint|SendToGame)\(", module),
+            "Galaxy에서 감염 모델을 별도로 생성하지 않음")
+    if void:
+        payload = "".join(ET.tostring(node, encoding="unicode")
+                          for kind in ("abil", "effect", "behavior", "actor")
+                          for rid, node in local[kind].items() if rid.startswith("IH_"))
+        require(not re.search(r"SIStukovInfestStructure|ContaminateModel|IH_InfestSpawn|IH_VirophageLaunch",
+                              payload), "이전 건물 감염 방식 잔존")
+        channel = local["effect"].get("IH_InfestChannel")
+        require(channel is not None and all(channel.find(xpath) is not None for xpath in (
+            './Flags[@index="Channeled"][@value="1"]', './PeriodCount[@value="150"]',
+            './PeriodicPeriodArray[@value="0.2"]', './PeriodicValidator[@value="IH_InfestTarget"]',
+            './ExpireEffect[@value="IH_ApplyInfestation"]')), "자날 감염 채널 및 완료 조건")
+        target = local["validator"].get("IH_InfestTarget")
+        require(target is not None and all(target.find(f'./CombineArray[@value="{rid}"]') is not None
+                for rid in ("NotDead", "CasterNotDead", "IH_Infestable", "IH_TerranStructure",
+                            "IH_NotInfesting", "IH_InfestGroundTarget")), "테란 지상 건물 대상 및 채널 검증")
+    else:
+        overlay = local["actor"].get("IH_InfestationVisual")
+        require(overlay is not None and overlay.find("HostSiteOps") is not None, "대상 부착형 감염 연출")
 
     require("IH_MorphLarva" not in module and "IH_RESOURCES_PER_SECOND" not in module,
             "인계 범위 밖 애벌레 및 반복 지급 제거")
 
-    for details in check_infection_paths(local, external, resolves_model):
+    for details in check_infection_paths(local, external, resolves_model, void):
         require(False, details)
 
     if audit:
@@ -356,7 +389,7 @@ def check(pkg, base, reference, audit):
     return failures, sorted(set(notes))
 
 
-def check_infection_paths(local, external, resolves_model):
+def check_infection_paths(local, external, resolves_model, void):
     """효과의 실행 링크만 따라가며 분기, 착탄, 사망 응답과 생성 결과를 검사한다."""
     for ability, expected in {
         "IH_InfectionSpores": {
@@ -365,6 +398,11 @@ def check_infection_paths(local, external, resolves_model):
             "unit": {"IH_SporeMissile", "SIInfestedMarine", "InfestorTerran", "Broodling"},
         },
         "IH_InfestStructure": {
+            "effect": {"IH_InfestChannel", "IH_VileStreamLM", "IH_VileStreamImpact",
+                       "IH_ApplyInfestation", "IH_InfestationComplete"},
+            "behavior": {"IH_Infesting"},
+            "unit": {"IH_VileStreamWeapon"},
+        } if void else {
             "effect": {"IH_VirophageLaunch", "IH_InfestImpact", "IH_InfestSpawn", "IH_InfestationComplete"},
             "behavior": {"IH_Infesting"},
             "unit": {"IH_VirophageMissile", "StukovInfestBroodling"},
@@ -402,10 +440,10 @@ def check_infection_paths(local, external, resolves_model):
                 if (kind, rid) not in visited:
                     yield f"{ability}에서 {rid}에 도달하지 못함"
 
-    for unit_id in ("IH_SporeMissile", "IH_VirophageMissile"):
+    for unit_id in ("IH_SporeMissile", "IH_VileStreamWeapon" if void else "IH_VirophageMissile"):
         unit = local["unit"].get(unit_id)
         mover = unit.find("Mover") if unit is not None else None
-        if mover is None or mover.get("value") not in local["mover"]:
+        if mover is None or not (mover.get("value") in local["mover"] or mover.get("value") in external["mover"]):
             yield f"투사체 이동기 정의 없음 {unit_id}"
         actor = next((item for item in local["actor"].values() if item.tag == "CActorMissile"
                       and item.get("unitName") == unit_id), None)
