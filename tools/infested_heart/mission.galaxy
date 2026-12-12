@@ -1,0 +1,179 @@
+// 감염된 심장 0.1.21. 원본 도입 시퀀스에서 한 번 초기화한다.
+const int IH_PLAYER = 1;
+const int IH_NEUTRAL = 0;
+const fixed IH_SPAWN_RADIUS = 4.0; // 시험값
+const int IH_DEFENDER_BONUS = 1; // 시험값. 거점당 추가 자동 포탑 수
+int IH_objective;
+bool IH_started;
+bool IH_commandCenterConverted;
+
+unit IH_Spawn(string kind, int owner, point near, fixed radius, fixed facing) {
+    point spot = UnitTypePlacementFromPoint(kind, owner, near, radius);
+    unitgroup created;
+    if (spot == null) {
+        return null;
+    }
+    created = UnitCreate(1, kind, 0, owner, spot, facing);
+    if (UnitGroupCount(created, c_unitCountAlive) == 0) {
+        return null;
+    }
+    return UnitGroupUnit(created, 1);
+}
+
+string IH_BuildingType(string original) {
+    // @BUILDING_TYPES@
+    return "";
+}
+
+bool IH_Convert(bool testConds, bool runActions) {
+    unit target;
+    unit addon;
+    unit extraAddon;
+    unit replacement;
+    unitgroup created;
+    point center;
+    point spot;
+    string kind;
+    fixed health;
+    fixed facing;
+    int owner;
+    if (!runActions) {
+        return true;
+    }
+    target = EventPlayerEffectUsedUnit(c_effectUnitTarget);
+    if (target == null || !UnitIsAlive(target) || UnitTestState(target, c_unitStateHidden)) {
+        return true;
+    }
+    owner = UnitGetOwner(target);
+    kind = IH_BuildingType(UnitGetType(target));
+    if (owner == IH_PLAYER || kind == "" || UnitTestState(target, c_unitStateUnderConstruction)) {
+        return true;
+    }
+    center = UnitGetPosition(target);
+    facing = UnitGetFacing(target);
+    health = UnitGetPropertyFixed(target, c_unitPropLifePercent, true);
+    addon = UnitAddOnChild(target, 0);
+    extraAddon = UnitAddOnChild(target, 1);
+
+    // 기존 터만 사용한다. 실패하면 원래 건물과 대기열을 복구한다.
+    UnitSetState(target, c_unitStateHidden, true);
+    spot = UnitTypePlacementTestsFromPoint(kind, IH_PLAYER, center, 0.0, 0);
+    if (spot == null || PointGetX(spot) != PointGetX(center) || PointGetY(spot) != PointGetY(center)) {
+        UnitSetState(target, c_unitStateHidden, false);
+        return true;
+    }
+    created = UnitCreate(1, kind, 0, IH_PLAYER, center, facing);
+    if (UnitGroupCount(created, c_unitCountAlive) != 1) {
+        UnitSetState(target, c_unitStateHidden, false);
+        return true;
+    }
+    replacement = UnitGroupUnit(created, 1);
+    spot = UnitGetPosition(replacement);
+    if (PointGetX(spot) != PointGetX(center) || PointGetY(spot) != PointGetY(center)) {
+        UnitRemove(replacement);
+        UnitSetState(target, c_unitStateHidden, false);
+        return true;
+    }
+    UnitSetPropertyFixed(replacement, c_unitPropLifePercent, health);
+    // 원본 공장 사망 트리거와 엔진의 생산 취소를 보존한다.
+    if (addon != null && UnitIsAlive(addon)) {
+        UnitKill(addon);
+    }
+    if (extraAddon != null && extraAddon != addon && UnitIsAlive(extraAddon)) {
+        UnitKill(extraAddon);
+    }
+    UnitKill(target);
+    if (kind == "SICommandCenter") {
+        IH_commandCenterConverted = true;
+    }
+    return true;
+}
+
+bool IH_SporesDeath(bool testConds, bool runActions) {
+    unit victim;
+    unit spawn;
+    string original;
+    string race;
+    string kind;
+    if (!runActions) {
+        return true;
+    }
+    victim = EventPlayerEffectUsedUnit(c_effectUnitSource);
+    if (victim == null) {
+        return true;
+    }
+    original = UnitGetType(victim);
+    race = CatalogFieldValueGet(c_gameCatalogUnit, original, "Race", UnitGetOwner(victim));
+    if (original == "Marine") {
+        kind = "SIInfestedMarine";
+    } else if (race == "Terr") {
+        kind = "InfestorTerran";
+    } else if (race == "Prot" || race == "Zerg") {
+        kind = "Broodling";
+    } else {
+        return true;
+    }
+    spawn = IH_Spawn(kind, IH_PLAYER, UnitGetPosition(victim), IH_SPAWN_RADIUS, UnitGetFacing(victim));
+    if (spawn != null) {
+        if (kind == "Broodling") {
+            UnitBehaviorAdd(spawn, "BroodlingFate", spawn, 1);
+        } else if (kind == "InfestorTerran") {
+            UnitBehaviorAdd(spawn, "InfestedTerranTimedLife", spawn, 1);
+        } else {
+            UnitBehaviorAdd(spawn, "InfestedStukovInfestedTerranTimedLife", spawn, 1);
+        }
+    }
+    return true;
+}
+
+bool IH_CheckWorker(bool testConds, bool runActions) {
+    unit producer;
+    unit worker;
+    if (!runActions || !IH_commandCenterConverted) {
+        return true;
+    }
+    producer = EventUnit();
+    worker = EventUnitProgressUnit();
+    if (producer != null && UnitGetOwner(producer) == IH_PLAYER
+        && UnitGetType(producer) == "SICommandCenter" && worker != null
+        && UnitGetOwner(worker) == IH_PLAYER && UnitGetType(worker) == "SISCV") {
+        ObjectiveSetState(IH_objective, c_objectiveStateCompleted);
+        TriggerEnable(TriggerGetCurrent(), false);
+    }
+    return true;
+}
+
+void IH_Start() {
+    trigger conversion;
+    trigger spores;
+    trigger worker;
+    int i = 0;
+    if (IH_started) {
+        return;
+    }
+    IH_started = true;
+    AchievementsDisable(IH_PLAYER);
+
+    IH_Spawn("IH_DefiledOne", IH_PLAYER, Point(48.5, 77.5), IH_SPAWN_RADIUS, 180.0);
+    IH_Spawn("CommandCenter", IH_NEUTRAL, Point(43.5, 76.5), IH_SPAWN_RADIUS, 270.0);
+
+    while (i < IH_DEFENDER_BONUS) {
+        IH_Spawn("SentryGun", 2, Point(102.5, 61.5), IH_SPAWN_RADIUS, 270.0);
+        IH_Spawn("SentryGun", 5, Point(104.5, 114.5), IH_SPAWN_RADIUS, 270.0);
+        i += 1;
+    }
+    IH_objective = ObjectiveCreate(StringExternal("IH/Objective"), StringExternal("IH/ObjectiveDetails"), c_objectiveStateActive, true);
+    ObjectiveSetPriority(IH_objective, 1000);
+    ObjectiveSetFirst(IH_objective);
+    conversion = TriggerCreate("IH_Convert");
+    spores = TriggerCreate("IH_SporesDeath");
+    worker = TriggerCreate("IH_CheckWorker");
+    TriggerAddEventPlayerEffectUsed(conversion, c_playerAny, "IH_InfestationComplete");
+    TriggerAddEventPlayerEffectUsed(spores, c_playerAny, "IH_SporeDeathSignal");
+    TechTreeAbilityAllow(IH_PLAYER, AbilityCommand("IH_InfectionSpores", 0), true);
+    TechTreeAbilityAllow(IH_PLAYER, AbilityCommand("IH_InfestStructure", 0), true);
+    TechTreeUnitAllow(IH_PLAYER, "SISCV", true);
+    TechTreeAbilityAllow(IH_PLAYER, AbilityCommand("IH_TrainSCV", 0), true);
+    TechTreeAbilityAllow(IH_PLAYER, AbilityCommand("SICommandCenterTrain", 0), false);
+    TriggerAddEventUnitTrainProgress(worker, null, c_unitProgressStageComplete);
+}
