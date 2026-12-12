@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""감염된 심장 ZIP 구조, 원본 보존, 카탈로그 연결과 Galaxy 호출을 검사한다."""
+
+import argparse
+from collections import Counter, defaultdict
+from pathlib import Path, PurePosixPath
+import re
+import xml.etree.ElementTree as ET
+from zipfile import BadZipFile, ZipFile
+
+from build_v0121 import BUILDINGS, DATA, LOCALES, LOCKED_BUTTONS, MAP, OUTPUT_NAME, localized, restore
+
+
+LAYER_PATHS = (
+    "mods/core.sc2mod",
+    "mods/liberty.sc2mod",
+    "mods/swarm.sc2mod",
+    "mods/void.sc2mod",
+    "mods/starcoop/starcoop.sc2mod",
+    "campaigns/swarm.sc2campaign",
+    "campaigns/swarmstory.sc2campaign",
+)
+LOCK = re.compile(r"(?:Stukov|Swann|Raynor|Kerrigan|Artanis|Karax|Zagara|Vorazun|Dehaka|Fenix|Nova)Level\d+", re.I)
+XML_REFS = {
+    "Effect": "effect", "EffectArray": "effect", "CursorEffect": "effect",
+    "PeriodicEffect": "effect", "PeriodicEffectArray": "effect", "ExpireEffect": "effect",
+    "InitialEffect": "effect", "ImpactEffect": "effect",
+    "AbilArray": "abil", "AbilCmd": "abil", "Behavior": "behavior",
+    "BehaviorArray": "behavior", "Validator": "validator", "ValidatorArray": "validator",
+    "CombineArray": "validator", "Requirements": "requirement",
+    "Unit": "unit", "AmmoUnit": "unit", "unitName": "unit",
+    "Model": "model", "PortraitModel": "model", "BuildModel": "model", "ModelLink": "model",
+    "Missile": "actor", "Face": "button", "DefaultButtonFace": "button",
+    "WeaponArray": "weapon", "Turret": "turret",
+}
+CALL = re.compile(r"\b(\w+)\s*\(")
+DECL = re.compile(r"(?m)^\s*(?:native\s+)?(?!return\b)\w+\s+(\w+)\s*\(([^()]*?)\)\s*[;{]")
+TOKENS = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
+UNIT_CALL_ARG = {"UnitCreate": 1, "IH_Spawn": 0, "TechTreeUnitAllow": 1}
+FUNCTION_CONTROL = {"if", "else", "for", "while", "switch", "return"}
+# NativeLib 공개 API의 시그니처. 0.1.20 감사 시 리소스 UI 호출을 확인한다.
+LIBRARY_SIGNATURES = {
+    "libNtve_gf_CreateDialogItemImage": (12, 0),
+    "libNtve_gf_SetDialogItemAcceptMouse": (3, 0),
+}
+
+
+def parse(data):
+    return ET.fromstring(data)
+
+
+def signature_map(source):
+    return {m[1]: (0 if not m[2].strip() else m[2].count(",") + 1, m.start(1))
+            for m in DECL.finditer(source)}
+
+
+def arguments(source, start):
+    depth = 1
+    commas = 0
+    for end in range(start, len(source)):
+        char = source[end]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return 0 if not source[start:end].strip() else commas + 1
+        elif char == "," and depth == 1:
+            commas += 1
+    return None
+
+
+def lines(data):
+    return dict(line.split("=", 1) for line in data.decode("utf-8-sig").splitlines() if "=" in line)
+
+
+def original_script(text):
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.21\.|const int IH_RESOURCES_PER_SECOND)", text)
+    if not opening:
+        return text, ""
+    end = text.index("bool gt_Initialization_Func", opening.start())
+    module = text[opening.start():end]
+    original = (text[:opening.start()] + text[end:]).replace("    IH_Start();\r\n", "")
+    return original, module
+
+
+def read_reference(root):
+    index = defaultdict(lambda: defaultdict(list))
+    for layer in LAYER_PATHS:
+        directory = root / layer / "base.sc2data/GameData"
+        if not directory.is_dir():
+            raise ValueError(f"카탈로그 층 없음 {directory}")
+        for path in sorted(directory.glob("*.xml")):
+            for entry in parse(path.read_bytes()):
+                if key := entry.get("id"):
+                    index[path.stem.lower().removesuffix("data")][key].append(entry)
+    natives = root / "mods/core.sc2mod/base.sc2data/TriggerLibs/natives.galaxy"
+    return index, signature_map(natives.read_text(encoding="utf-8-sig"))
+
+
+def record_shape(entry):
+    return (entry.tag, entry.attrib, tuple(record_shape(child) for child in entry))
+
+
+def check(pkg, base, reference, audit):
+    failures = []
+    notes = []
+
+    def require(condition, message):
+        if not condition and message not in failures:
+            failures.append(message)
+
+    original, preserved, _ = restore(base)
+    external, natives = read_reference(reference)
+    with ZipFile(pkg) as archive:
+        require(archive.testzip() is None, "ZIP CRC")
+        files = {i.filename: archive.read(i) for i in archive.infolist() if not i.is_dir()}
+        require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
+    require(pkg.name == OUTPUT_NAME, "배포 파일명")
+    require(all(n == "metadata.txt" or (n.startswith(MAP) and ".." not in PurePosixPath(n).parts)
+                for n in files), "ZIP 맵 경로")
+    meta = lines(files["metadata.txt"])
+    require(meta.get("version") == "0.1.21", "metadata 버전 0.1.21")
+    require(meta.get("campaign") == "HotS", "군단의 심장 캠페인 metadata")
+    require(all(files.get(n) == data for n, data in preserved.items()), "원본 12월 10일 파일 보존")
+    require(files.get(MAP + "banklist.xml") == original[MAP + "banklist.xml"], "원본 banklist 보존")
+    dependency = b"        <Value>file:Mods/StarCoop/StarCoop.SC2Mod</Value>\r\n"
+    doc = files[MAP + "documentinfo"]
+    require(doc.count(dependency) == 1 and doc.replace(dependency, b"", 1) == original[MAP + "documentinfo"],
+            "군심 의존성 원본 보존 및 협동전 의존성 1회")
+
+    ko = lines(files[localized("kokr", "gamestrings")])
+    base_ko = lines(original[localized("kokr", "gamestrings")])
+    require(all(ko.get(k) == v for k, v in base_ko.items()), "원본 표시 문자열 보존")
+    missing_bilingual = [k for k, v in ko.items() if not (v == "" and base_ko.get(k) == "")
+                         and (not re.fullmatch(r".+ /// .+", v)
+                              or (k not in base_ko and not re.search(r"[가-힣]", v.split(" /// ")[0])))]
+    require(not missing_bilingual, "한국어 /// English 형식 위반 " + ", ".join(missing_bilingual))
+    en = {key: value.rsplit(" /// ", 1)[-1] for key, value in ko.items()}
+    for lang in LOCALES:
+        strings = files.get(localized(lang, "gamestrings"), b"")
+        require(lines(strings) == en, f"{lang} 영어 원문 일치")
+    for lang in ("kokr", *LOCALES):
+        keys = lines(files.get(localized(lang, "gamehotkeys"), b""))
+        require(all(keys.get("Button/Hotkey/" + button) for button in ("IH_InfectionSpores", "IH_InfestStructure")),
+                f"{lang} 새 능력 단축키")
+
+    local = defaultdict(dict)
+    changes = []
+    for name, data in files.items():
+        if name.endswith(".xml") or name in (MAP + "documentinfo", MAP + "objects", MAP + "regions"):
+            try:
+                tree = parse(data)
+            except ET.ParseError as error:
+                require(False, f"XML {name} {error}")
+                continue
+        if not name.startswith(DATA) or not name.endswith("data.xml"):
+            continue
+        kind = name[len(DATA):-len("data.xml")]
+        baseline = {node.get("id"): node for node in parse(original[name])} if name in original else {}
+        ids = Counter(node.get("id") for node in tree if node.get("id"))
+        require(all(count == 1 for count in ids.values()), f"중복 카탈로그 ID {kind}")
+        for node in tree:
+            rid = node.get("id")
+            if rid is None:
+                continue
+            local[kind][rid] = node
+            if rid not in baseline or record_shape(node) != record_shape(baseline[rid]):
+                changes.append((kind, rid, node))
+        require(baseline.keys() <= ids.keys(), f"원본 카탈로그 레코드 삭제 {kind}")
+
+    def exists(kind, rid):
+        return not rid or "##" in rid or rid in local[kind] or rid in external[kind]
+
+    def resolves_model(rid, seen=()):
+        if rid in seen:
+            return False
+        nodes = [local["model"].get(rid), *reversed(external["model"].get(rid, []))]
+        for node in nodes:
+            if node is None:
+                continue
+            path = node.find("Model")
+            if path is not None and path.get("value"):
+                return True
+            if parent := node.get("parent"):
+                if resolves_model(parent, (*seen, rid)):
+                    return True
+        return False
+
+    for kind, rid, node in changes:
+        allow_patch = kind == "unit" and rid in LOCKED_BUTTONS and all(
+            child.tag == "CardLayouts" or (rid == "SICommandCenter" and child.tag == "AbilArray")
+            for child in node)
+        require(rid.startswith("IH_") or allow_patch, f"공용 또는 원본 레코드 변경 {kind}:{rid}")
+        require(not LOCK.search(ET.tostring(node, encoding="unicode")), f"사령관 레벨 잠금 {rid}")
+        parent = node.get("parent")
+        require(exists(kind, parent), f"미정의 부모 {kind}:{rid} → {parent}")
+        if kind == "unit" and rid.startswith("IH_") and not parent:
+            require(bool(node.findtext("Race") or node.find("Race") is not None), f"유닛 종족 누락 {rid}")
+        if kind == "actor" and parent:
+            parents = [local[kind].get(parent), *external[kind].get(parent, [])]
+            require(not any(p is not None and p.get("unitName") and not p.get("default") for p in parents),
+                    f"실제 유닛 액터 상속 {rid} → {parent}")
+            if node.tag == "CActorUnit":
+                redundant = [e for e in node.findall("On") if e.get("Terms", "").startswith("UnitBirth.")
+                             and e.get("Send") == "Create"]
+                require(not redundant, f"상속된 UnitBirth Create 중복 {rid}")
+        if kind == "model":
+            require(resolves_model(rid), f"모델 경로 누락 {rid}")
+        for child in node.iter():
+            refs = [(XML_REFS[k], v) for k, v in child.attrib.items() if k in XML_REFS]
+            child_value = child.get("Link", child.get("value", ""))
+            if child.tag in XML_REFS and not (kind == "model" and child.tag == "Model"):
+                refs.append((XML_REFS[child.tag], child_value))
+            if node.tag.startswith("CAbil") and child.tag == "Abil":
+                refs.append(("abil", child_value))
+            if node.tag == "CValidatorUnitType" and child.tag == "Value":
+                refs.append(("unit", child_value))
+            if child.tag == "On":
+                for family, link in re.findall(r"(UnitBirth|Behavior|Effect|Abil)\.([\w#]+)", child.get("Terms", "")):
+                    refs.append(({"UnitBirth": "unit", "Behavior": "behavior", "Effect": "effect", "Abil": "abil"}[family], link))
+                send = child.get("Send", "").split()
+                if len(send) > 1 and send[0] in ("Create", "ModelSwap"):
+                    refs.append(("model" if send[0] == "ModelSwap" else "actor", send[1]))
+            for target_kind, target in refs:
+                target = target.split(",")[0]
+                require(exists(target_kind, target), f"미정의 {target_kind} {rid} → {target}")
+                if target and target_kind == "model" and not target.startswith("##"):
+                    require(resolves_model(target), f"모델 경로 확인 실패 {rid} → {target}")
+
+    text = files[MAP + "mapscript.galaxy"].decode("utf-8-sig")
+    raw_base = original[MAP + "mapscript.galaxy"].decode("utf-8-sig")
+    restored_text, module = original_script(text)
+    if not module:
+        require(False, "Galaxy 모드 모듈 누락")
+    require(restored_text == raw_base, "원본 Galaxy 트리거·목표·공세 코드 일치")
+    require(text.count("    IH_Start();") == 1, "도입 초기화 호출 1회")
+    script = TOKENS.sub(lambda m: ("s" if m[0].startswith('"') else " ") + " " * (len(m[0]) - 1), module)
+    delimiters = {")": "(", "}": "{", "]": "["}
+    stack = []
+    for token in re.findall(r"[(){}\[\]]", script):
+        if token in delimiters.values():
+            stack.append(token)
+        elif not stack or stack.pop() != delimiters[token]:
+            require(False, "Galaxy 괄호 균형")
+            break
+    require(not stack, "Galaxy 괄호 균형")
+    declared = signature_map(script)
+    trusted = natives | LIBRARY_SIGNATURES | signature_map(raw_base)
+    existing_library_calls = set(CALL.findall(raw_base))
+    for call in CALL.finditer(script):
+        name = call[1]
+        if name in FUNCTION_CONTROL:
+            continue
+        signature = declared.get(name)
+        if signature and call.start(1) == signature[1]:
+            continue
+        if signature:
+            require(call.start(1) > signature[1], f"Galaxy 선언 전 호출 {name}")
+        signature = signature or trusted.get(name)
+        if signature:
+            count = arguments(script, call.end())
+            require(count == signature[0], f"Galaxy 인수 수 {name} {count}/{signature[0]}")
+        elif name.startswith("lib") and name in existing_library_calls:
+            notes.append(f"원본 라이브러리 호출 {name}")
+        else:
+            require(False, f"Galaxy 정의 확인 실패 {name}")
+    for fn, arg in (("TriggerCreate", "trigger"), ("UnitBehaviorAdd", "behavior"),
+                    ("TriggerAddEventPlayerEffectUsed", "effect"), ("AbilityCommand", "abil")):
+        for row in module.splitlines():
+            if fn + "(" not in row:
+                continue
+            values = re.findall(r'"([A-Za-z_][A-Za-z_0-9]*)"', row)
+            if not values:
+                continue
+            rid = values[0]
+            if arg == "trigger":
+                require(rid in declared and declared[rid][0] == 2, f"Galaxy 트리거 함수 {rid}")
+            else:
+                require(exists(arg, rid), f"Galaxy 미정의 {arg} {rid}")
+
+    for match in re.finditer(r'"([A-Za-z][A-Za-z_0-9]+)"', module):
+        prefix = module[:match.start()].rsplit("\n", 1)[-1]
+        for fn, index in UNIT_CALL_ARG.items():
+            if re.search(rf"\b{fn}\((?:[^,()]*,){{{index}}}\s*$", prefix):
+                require(exists("unit", match[1]), f"Galaxy 생성/허용 유닛 미정의 {match[1]}")
+
+    require("c_unitCreateIgnorePlacement" not in module and "UnitTypePlacementFromPoint(" in module,
+            "유닛 생성 배치 검사")
+    require("UnitTypePlacementTestsFromPoint(" in module and "c_unitPropLifePercent" in module
+            and "UnitAddOnChild(" in module, "건물 교체 위치·체력·부속 처리")
+    require("AchievementsDisable(" in module, "업적 비활성화")
+    require("TriggerAddEventUnitTrainProgress(" in module and "c_unitProgressStageComplete" in module,
+            "SCV 생산 완료 이벤트")
+    hero = local["unit"].get("IH_DefiledOne")
+    require(hero is not None and hero.find('./Attributes[@index="Heroic"][@value="1"]') is not None,
+            "영웅 속성")
+    require(hero is not None and hero.find('./AbilArray[@Link="IH_InfectionSpores"]') is not None
+            and hero.find('./AbilArray[@Link="FungalGrowth"]') is None, "영웅 전용 감염 포자")
+    require(all(src in external["unit"] and dst in external["unit"]
+                and f'if (original == "{src}") {{ return "{dst}"; }}' in module
+                for src, dst in BUILDINGS.items()), "스투코프 건물 대응")
+    for source, target in BUILDINGS.items():
+        footprint_sizes = []
+        for unit_id in (source, target):
+            size = None
+            for node in reversed(external["unit"].get(unit_id, [])):
+                footprint = node.find("Footprint")
+                if footprint is not None:
+                    size = re.search(r"\d+x\d+", footprint.get("value", ""))
+                    break
+            footprint_sizes.append(size[0] if size else None)
+        require(footprint_sizes[0] is not None and footprint_sizes[0] == footprint_sizes[1],
+                f"감염 건물 발판 크기 {source} → {target}")
+
+    overlay = local["actor"].get("IH_InfestationVisual")
+    require(overlay is not None and overlay.find("HostSiteOps") is not None
+            and not re.search(r"\bActor(?:Create|CreateAtPoint|SendToGame)\(", module), "대상 부착형 감염 연출")
+    for building, indexes in LOCKED_BUTTONS.items():
+        patches = local["unit"].get(building)
+        removed = {int(item.get("index")) for item in patches.findall(".//LayoutButtons")
+                   if item.get("removed") == "1"} if patches is not None else set()
+        for reference_unit in external["unit"].get(building, []):
+            cards = reference_unit.findall("CardLayouts")
+            if not cards:
+                continue
+            buttons = cards[0].findall("LayoutButtons")
+            locks = {i for i, item in enumerate(buttons)
+                     if LOCK.search(item.get("Requirements", "")) or "Mastery" in item.get("Requirements", "")}
+            require(locks <= removed and set(indexes) <= removed, f"협동전 잠금 카드 잔존 {building}")
+
+    require("IH_MorphLarva" not in module and "IH_RESOURCES_PER_SECOND" not in module,
+            "인계 범위 밖 애벌레 및 반복 지급 제거")
+
+    if audit:
+        notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
+    return failures, sorted(set(notes))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("zip", type=Path)
+    parser.add_argument("--base", type=Path, default=Path("build/infested_heart/InfestedHeart_HotS_CCM_0.1.20.zip"))
+    parser.add_argument("--reference", type=Path, required=True, help="SC2Mapster/SC2GameData 루트")
+    parser.add_argument("--audit", action="store_true")
+    args = parser.parse_args()
+    try:
+        failures, notes = check(args.zip, args.base, args.reference, args.audit)
+    except (OSError, ValueError, KeyError, ET.ParseError, BadZipFile, AssertionError) as error:
+        print(f"검사 중단. {error}")
+        return 2
+    for item in failures:
+        print(f"실패 {item}")
+    for item in notes:
+        print(f"참고 {item}")
+    print(f"실패 {len(failures)}건")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
