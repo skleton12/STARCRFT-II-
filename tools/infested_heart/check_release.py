@@ -157,7 +157,7 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    require((0, 1, 22) <= version_tuple <= (0, 1, 54) and len(version_tuple) == 3
+    require((0, 1, 22) <= version_tuple <= (0, 1, 55) and len(version_tuple) == 3
             and version_tuple[:2] == (0, 1), "metadata 버전")
     void = version_tuple >= (0, 1, 23)
     hots_slot = version_tuple >= (0, 1, 25)
@@ -660,9 +660,99 @@ def check(pkg, base, reference, audit):
     for details in check_infection_paths(local, external, resolves_model, void):
         require(False, details)
 
+    if version_tuple >= (0, 1, 55):
+        check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require)
+
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
     return failures, sorted(set(notes))
+
+
+def check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require):
+    from build_v0154 import BURROWED, HERO
+    from build_v0155 import (
+        EGG_OFFSETS, HOTKEY, STRINGS, SUMMON, SUMMON_COOLDOWN, SUMMON_ENERGY,
+        SUMMON_ICON, UNIT_STATS, VOLLEY, enemy_function,
+    )
+
+    slots = re.findall(
+        r"libNtve_gf_SetAlliance\(gv_pLAYER_01_USER, (\w+), libNtve_ge_AllianceSetting_Enemy\);",
+        raw_base,
+    )
+    require(len(slots) == 2 and re.findall(r"IH_BuffTerranEnemy\((\w+)\);", module) == slots
+            and enemy_function() in module, "원본 적 슬롯만 난이도 피해 보정·최소 보병 공방업 적용")
+    init_lines = ["IH_started = true;", "AchievementsDisable(IH_PLAYER);",
+                  *(f"IH_BuffTerranEnemy({slot});" for slot in slots),
+                  f'TechTreeAbilityAllow(IH_PLAYER, AbilityCommand("{SUMMON}", 0), true);']
+    require("\r\n".join("    " + line for line in init_lines) in module
+            and module.count("AchievementsDisable(") == 1, "미션 초기화에서 강화·업적 비활성화·소환 허용")
+    require('IH_Spawn("Barracks", 2,' in module and "while (i < IH_DEFENDER_BONUS)" in module
+            and re.findall(r'IH_Spawn\("SentryGun", (\d+),', module) == ["2", "5"],
+            "0.1.54 방어 증원 유지")
+    require("SpawningPool" not in local["unit"] and "SpawningPoolResearch" not in local["abil"],
+            "StarCoop 산란못 연구 유지")
+
+    owners = {rid for rid, node in local["unit"].items() if node.find(f'./AbilArray[@Link="{SUMMON}"]') is not None}
+    cards = {rid for rid, node in local["unit"].items() if node.find(
+        f'./CardLayouts/LayoutButtons[@Face="{SUMMON}"][@AbilCmd="{SUMMON},Execute"]') is not None}
+    require(owners == cards == {HERO, BURROWED}, "불결한 존재 양쪽 형태 소환 명령")
+    ability = local["abil"].get(SUMMON)
+    require(ability is not None and ability.tag == "CAbilEffectTarget" and all(
+        ability.find(path) is not None for path in (
+            f'./CmdButtonArray[@index="Execute"][@DefaultButtonFace="{SUMMON}"]',
+            f'./Cost/Vital[@index="Energy"][@value="{SUMMON_ENERGY}"]',
+            f'./Cost/Cooldown[@Link="Abil/{SUMMON}"][@Location="Unit"][@TimeUse="{SUMMON_COOLDOWN}"]',
+            f'./Effect[@index="0"][@value="{VOLLEY}"]',
+        )), "대상 지점 소환·에너지·재사용 대기")
+    volley = local["effect"].get(VOLLEY)
+    require(volley is not None and volley.tag == "CEffectCreatePersistent"
+            and volley.find('./WhichLocation[@Value="TargetPoint"]') is not None
+            and volley.find('./PeriodCount[@value="4"]') is not None
+            and volley.find('./PeriodicPeriodArray[@value="0"]') is not None
+            and [node.get("value") for node in volley.findall("PeriodicEffectArray")] == ["InfestedTerransCreateEgg"]
+            and tuple(node.get("value") for node in volley.findall("PeriodicOffsetArray")) == EGG_OFFSETS,
+            "같은 시점에 대상 주변 네 위치로 원작 알 투척")
+    for kind, rid, path in (
+        ("effect", "InfestedTerransCreateEgg", './SpawnUnit[@value="InfestedTerransEgg"]'),
+        ("effect", "InfestedTerransCreateEgg", './SpawnEffect[@value="InfestedTerransInitialSet"]'),
+        ("effect", "InfestedTerransInitialSet", './EffectArray[@value="InfestedTerransLaunchMissile"]'),
+        ("effect", "InfestedTerransLaunchMissile", './FinishEffect[@value="InfestedTerransImpact"]'),
+        ("effect", "InfestedTerransImpact", './EffectArray[@value="InfestedTerransMorphToInfestedTerran"]'),
+        ("effect", "InfestedTerransMorphToInfestedTerran", './Abil[@value="MorphToInfestedTerran"]'),
+        ("unit", "InfestedTerransEgg", './AbilArray[@Link="MorphToInfestedTerran"]'),
+        ("abil", "MorphToInfestedTerran", './InfoArray[@Unit="InfestorTerran"]'),
+    ):
+        require(rid not in local[kind] and any(node.find(path) is not None for node in external[kind].get(rid, [])),
+                f"원작 감염된 테란 알 투척·부화 연결 {rid}")
+    for model in ("InfestedTerransEgg", "InfestedTerransWeapon", "InfestorTerran"):
+        require(resolves_model(model), f"감염된 테란 소환 모델 {model}")
+    hatch_layers = external["abil"].get("MorphToInfestedTerran", [])
+    target_layers = [*external["unit"].get("InfestorTerran", []), local["unit"].get("InfestorTerran")]
+    require(bool(hatch_layers) and all(float(node.get("value", "0")) == 0 for layer in hatch_layers
+                                      for node in layer.findall("./InfoArray/Resource"))
+            and all(float(node.get("value", "0")) == 0 for layer in target_layers if layer is not None
+                    for node in layer.findall("CostResource")), "감염된 테란 알 부화 자원 비용 0")
+
+    button = local["button"].get(SUMMON)
+    require(button is not None and button.find('./Icon[@value="' + SUMMON_ICON + '"]') is not None, "원작 감염된 테란 아이콘")
+    for lang in ("kokr", *LOCALES):
+        strings = lines(files[localized(lang, "gamestrings")])
+        keys = lines(files[localized(lang, "gamehotkeys")])
+        require(keys.get(f"Button/Hotkey/{SUMMON}") == HOTKEY and all(
+            strings.get(key) == (f"{ko} /// {en}" if lang == "kokr" else en)
+            for key, (ko, en) in STRINGS.items()), f"{lang} 소환 단축키와 문자열")
+
+    for kind, rid, stats in (
+        *(("unit", rid, stats) for rid, stats in UNIT_STATS.items()),
+        ("weapon", "InfestedTerranCampaign", {"Range": "5", "Period": "0.61", "Effect": "InfestedTerranCampaign"}),
+        ("effect", "InfestedTerranCampaign", {"Amount": "6"}),
+    ):
+        node = local[kind].get(rid)
+        require(node is not None and all(node.find(f'./{field}[@value="{value}"]') is not None
+                                        for field, value in stats.items()), f"맵 전용 감염 유닛 능력치 {kind}:{rid}")
+    spore_spawn = local["effect"].get("IH_SporeSpawnTerran")
+    require(spore_spawn is not None and spore_spawn.find('./SpawnUnit[@value="InfestorTerran"]') is not None,
+            "포자 사망 소환에도 감염된 테란 이동 속도 적용")
 
 
 def check_production(catalogs, local, report):
