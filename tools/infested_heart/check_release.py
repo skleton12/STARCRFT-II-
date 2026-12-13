@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """감염된 심장 배포 전 검사 (CLAUDE.md 8장). 실패가 하나라도 있으면 배포하지 않는다.
 
-사용: python3 tools/infested_heart/check_release.py <InfestedHeart_HotS_CCM.zip> [게임 데이터 미러 폴더]
+사용: python3 tools/infested_heart/check_release.py <InfestedHeart_HotS_CCM.zip> [게임 데이터 미러 폴더] [원본 zlab01 폴더]
+원본 폴더를 주면 IH_ 레코드뿐 아니라 원본에 없던 레코드(다른 층에서 옮겨 온 기생 폭탄 등)도 참조를 검사한다.
 미러 폴더: SC2Mapster/SC2GameData 체크아웃 (mods/, campaigns/ 가 있는 곳). 주면 새 IH_ 레코드가 가리키는 ID가
 맵 또는 맵이 불러오는 층(core, liberty 모드·캠페인, swarm 모드·캠페인, swarmstory)에 정의되어 있는지 확인한다.
 
@@ -30,10 +31,16 @@ FIELD_CAT = {
     'Behavior': 'Behavior', 'DefaultButtonFace': 'Button', 'Face': 'Button',
     'Model': 'Model', 'PortraitModel': 'Model', 'ModelLink': 'Model',
     'SoundLink': 'Sound', 'Sound': 'Sound', 'SoundArray': 'Sound', 'GroupSoundArray': 'Sound',
-    'AbilArray': 'Abil',
+    'AbilArray': 'Abil', 'AbilLink': 'Abil',
+    'ImpactEffect': 'Effect', 'LaunchEffect': 'Effect', 'FinalEffect': 'Effect', 'ExpireEffect': 'Effect',
+    'InitialEffect': 'Effect', 'RefreshEffect': 'Effect', 'PeriodicEffectArray': 'Effect', 'CaseDefault': 'Effect',
+    'SpawnEffect': 'Effect', 'DisplayEffect': 'Effect',
+    'ValidatorArray': 'Validator', 'CombineArray': 'Validator', 'Validator': 'Validator',
+    'AmmoUnit': 'Unit', 'SpawnUnit': 'Unit', 'Movers': 'Mover', 'WeaponArray': 'Weapon',
 }
 CAT_FILE = {'Effect': 'effectdata', 'Behavior': 'behaviordata', 'Button': 'buttondata', 'Model': 'modeldata',
-            'Sound': 'sounddata', 'Abil': 'abildata', 'Unit': 'unitdata', 'Actor': 'actordata'}
+            'Sound': 'sounddata', 'Abil': 'abildata', 'Unit': 'unitdata', 'Actor': 'actordata',
+            'Validator': 'validatordata', 'Mover': 'moverdata', 'Weapon': 'weapondata'}
 
 fails = []
 
@@ -65,6 +72,13 @@ def main():
         sys.exit(__doc__)
     path = sys.argv[1]
     mirror = sys.argv[2] if len(sys.argv) > 2 else None
+    orig = sys.argv[3] if len(sys.argv) > 3 else None
+    orig_ids = set()
+    if orig:
+        od = os.path.join(orig, 'base.sc2data', 'gamedata')
+        for fn in os.listdir(od):
+            if fn.endswith('.xml'):
+                orig_ids |= ids_in(open(os.path.join(od, fn), encoding='utf-8', errors='replace').read())
     if os.path.basename(path) != ZIP_NAME:
         fail(f'파일 이름 {os.path.basename(path)} != {ZIP_NAME}')
     z = zipfile.ZipFile(path)
@@ -119,14 +133,20 @@ def main():
         if base_ids is not None:
             have = {c: base_ids[c] | ids_in(cats.get(CAT_FILE[c], '')) for c in CAT_FILE}
             for cat_name, t in cats.items():
-                for rec in re.finditer(r'<(C\w+) [^>]*?\bid="(IH_[^"]+)"[^>]*?(?:/>|>.*?</\1>)', t, re.S):
+                cat_of = next((c for c, f in CAT_FILE.items() if f == cat_name), None)
+                for rec in re.finditer(r'<(C\w+) [^>]*?\bid="([^"]+)"[^>]*?(?:/>|>.*?</\1>)', t, re.S):
+                    rid = rec.group(2)
+                    new_rec = rid.startswith('IH_') or (orig and rid not in orig_ids and
+                                                        (cat_of is None or rid not in base_ids.get(cat_of, ())))
+                    if not new_rec:
+                        continue
                     body = rec.group(0)
                     for field, cat in FIELD_CAT.items():
                         for v in re.findall(r'<' + field + r'\b[^>]*?(?:value|Link)="([^"]*)"', body):
                             if v and v not in have[cat]:
                                 fail(f'{m}: {rec.group(2)}.{field} → 정의 없는 {cat} {v}')
                         for v in re.findall(r'\b' + field + r'="([^"]+)"', body):
-                            if field in ('ModelLink', 'SoundLink', 'Effect', 'Face') and v not in have[cat]:
+                            if field in ('ModelLink', 'SoundLink', 'Effect', 'Face', 'Validator') and v not in have[cat]:
                                 fail(f'{m}: {rec.group(2)}.{field} → 정의 없는 {cat} {v}')
                     for v in re.findall(r'AbilCmd="([^,"]+),', body):
                         if v not in have['Abil']:

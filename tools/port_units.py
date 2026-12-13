@@ -106,9 +106,20 @@ def main():
     # 이게 없으면 점멸·관문 생산 같은 기본 항목까지 군단·공허·협동전 판으로 복사해 덮어쓴다.
     # 1번 미션은 사용자 시험을 통과한 결과를 바꾸지 않으려고 이 옵션 없이 그대로 둔다.
     # --skip-existing: 맵에 이미 이식된 같은 ID는 건너뛴다 (앞선 이식분 재사용, 2026-10-17 3번 미션 데하카 건물)
+    # 기본 층에 '같은 카탈로그의' 같은 ID가 있을 때만 이미 있다고 본다 (--hots-base).
+    # 예전 방식은 카탈로그를 가리지 않아, 모델 ParasiticBombMissile이 있으면 같은 이름의 투사체 유닛을 빠뜨렸다 (2026-12-13)
+    per_catalog = False
     skip_existing = '--skip-existing' in args
     if skip_existing:
         args.remove('--skip-existing')
+    # --hots-base: 군심 캠페인 맵(감염된 심장, 2026-12-13). 맵이 가진 층 = core·자날 모드·군심 모드·자날 캠페인·군심 캠페인·군심 스토리,
+    # 복사 원본 층 = 공허 모드·공허 멀티 (예: 파멸충 기생 폭탄). 협동전 층은 쓰지 않는다 (StarCoop 의존성 없음)
+    if '--hots-base' in args:
+        args.remove('--hots-base')
+        BASE_LAYERS[:] = [gd('core.sc2mod'), gd('liberty.sc2mod'), gd('swarm.sc2mod'), gd('liberty.sc2campaign'),
+                          gd('swarm.sc2campaign'), gd('swarmstory.sc2campaign')]
+        COPY_LAYERS[:] = [('void.sc2mod', gd('void.sc2mod')), ('voidmulti.sc2mod', gd('voidmulti.sc2mod'))]
+        per_catalog = True
     if '--liberty-base' in args:
         args.remove('--liberty-base')
         BASE_LAYERS.append(gd('liberty.sc2mod'))
@@ -136,8 +147,12 @@ def main():
             by_id[i].add(fn)
     protect = protected_ids(map_dir)
 
-    def copyable(i):
-        return i in by_id and i not in base and i not in protect and not SKIP_RE.search(i)
+    def copyable(i, fn=None):
+        if i not in by_id or i in protect or SKIP_RE.search(i):
+            return False
+        if per_catalog:
+            return fn is None or fn not in base.get(i, ())
+        return i not in base
 
     def tokens(el):
         for node in el.iter():
@@ -176,7 +191,7 @@ def main():
                             shared.add(t)
                             continue
                         for fn in by_id[t] & EXPAND.get(key[0], set()):
-                            if (fn, t) not in selected:
+                            if (fn, t) not in selected and copyable(t, fn):
                                 selected.add((fn, t)); queue.append((fn, t))
 
     expand()
@@ -188,7 +203,7 @@ def main():
     rev = set()
     for _, lay in layers:
         for (fn, i), els in lay.items():
-            if fn != 'actordata.xml' or (fn, i) in selected or not copyable(i):
+            if fn != 'actordata.xml' or (fn, i) in selected or not copyable(i, fn):
                 continue
             if any(el.tag == 'CActorUnit' for el in els):
                 continue
@@ -207,7 +222,7 @@ def main():
                 for t in tokens(el):
                     if copyable(t):
                         for fn in by_id[t] & LEAF_FILES:
-                            if (fn, t) not in selected:
+                            if (fn, t) not in selected and copyable(t, fn):
                                 leaves.add((fn, t))
     selected |= leaves
 
