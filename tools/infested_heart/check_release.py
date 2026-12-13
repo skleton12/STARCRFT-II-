@@ -154,11 +154,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -227,6 +227,10 @@ def check(pkg, base, reference, audit):
     if version_tuple >= (0, 1, 50):
         from build_v0150 import BUILD_ABILITY, BUILD_COST, BUILD_TIME, MINERAL_IDS, STRINGS, patch_tutorial
 
+        if version_tuple >= (0, 1, 53):
+            from build_v0153 import STRINGS as BUILD_MENU_STRINGS
+
+            STRINGS = STRINGS | BUILD_MENU_STRINGS
         require(all(ko.get(k) == f"{kr} /// {en}" for k, (kr, en) in STRINGS.items()),
                 "건설 튜토리얼 표시 문자열")
         base_ko.update({key: ko[key] for key in STRINGS.keys() & base_ko.keys() & ko.keys()})
@@ -393,16 +397,27 @@ def check(pkg, base, reference, audit):
                 from build_v0152 import HATCH_ABILITY, patch_tutorial as patch_construction_tutorial
 
                 expected_base = patch_construction_tutorial(expected_base)
+                if version_tuple >= (0, 1, 53):
+                    from build_v0153 import patch_tutorial as patch_build_menu_tutorial
+
+                    expected_base = patch_build_menu_tutorial(expected_base)
+                    for lang in ("kokr", *LOCALES):
+                        strings = lines(files[localized(lang, "gamestrings")])
+                        require(all(strings.get(key) == (f"{ko} /// {en}" if lang == "kokr" else en)
+                                    for key, (ko, en) in BUILD_MENU_STRINGS.items()),
+                                f"{lang} 건설 메뉴 목표·핑 안내")
                 hatch = local["abil"].get(HATCH_ABILITY)
                 require(hatch is not None and hatch.find('./Flags[@index="IgnoreUnitCost"][@value="1"]') is not None
                         and hatch.find('./InfoArray[@index="Train1"]/Resource[@index="Minerals"][@value="0"]') is not None,
                         "SCV 고치 부화 비용 0")
                 require(local["unit"]["IH_InfestedCC"].find('./TechAliasArray[@value="Alias_Hatchery"]') is not None,
                         "감염된 사령부 부화장 요구조건 별칭")
+                pool_card = ('CardLayouts[@CardId="TBl1"]' if version_tuple >= (0, 1, 53)
+                             else "CardLayouts")
                 for worker_id in (WORKER, "SISCV"):
                     worker = local["unit"].get(worker_id)
                     require(worker is not None and worker.find('./AbilArray[@Link="ZergBuild"]') is not None
-                            and worker.find('./CardLayouts/LayoutButtons[@AbilCmd="ZergBuild,Build4"]') is not None,
+                            and worker.find(f'./{pool_card}/LayoutButtons[@AbilCmd="ZergBuild,Build4"]') is not None,
                             f"{worker_id} 산란못 건설 명령")
         else:
             WORKER = "SISCV"
@@ -425,15 +440,30 @@ def check(pkg, base, reference, audit):
             require((version_tuple >= (0, 1, 52) or "SISCV" not in local["unit"]) and "SISCV" not in local["actor"]
                     and scv is not None and scv.get("parent") is None,
                     "협동전 SISCV 원본과 독립적인 튜토리얼 일꾼")
-            buttons = scv.findall("./CardLayouts/LayoutButtons") if scv is not None else []
+            buttons = scv.find("CardLayouts").findall("LayoutButtons") if scv is not None else []
             slots = [(btn.get("Row", "0"), btn.get("Column", "0")) for btn in buttons]
-            require(scv is not None and len(scv.findall("CardLayouts")) == 1
-                    and not scv.find("CardLayouts").get("CardId")
-                    and len(slots) == len(set(slots))
-                    and any(btn.get("AbilCmd") == f"{BUILD_ABILITY},Build1"
-                            and btn.get("Face") == BUILD_ABILITY and btn.get("Type") == "AbilCmd"
-                            and not btn.get("Requirements") for btn in buttons),
-                    "첫 명령 카드에 겹침과 요구조건 없는 건설 버튼")
+            if version_tuple >= (0, 1, 53):
+                submenu = scv.find('./CardLayouts[@CardId="TBl1"]')
+                require(len(scv.findall("CardLayouts")) == 2
+                        and not scv.find("CardLayouts").get("CardId")
+                        and len(slots) == len(set(slots))
+                        and scv.find('./CardLayouts/LayoutButtons[@Face="TerranBuild"][@Type="Submenu"]'
+                                     '[@SubmenuCardId="TBl1"][@Row="2"][@Column="0"]') in buttons
+                        and all(btn.get("AbilCmd") not in {f"{BUILD_ABILITY},Build1", "ZergBuild,Build4"}
+                                for btn in buttons)
+                        and submenu is not None and len(submenu.findall("LayoutButtons")) == 3
+                        and submenu.find(f'./LayoutButtons[@Face="{BUILD_ABILITY}"][@Type="AbilCmd"]'
+                                         f'[@AbilCmd="{BUILD_ABILITY},Build1"][@Row="0"][@Column="0"]') is not None
+                        and submenu.find('./LayoutButtons[@Type="CancelSubmenu"][@Row="2"][@Column="4"]') is not None,
+                        "스투코프 기본 건설 카드 배치")
+            else:
+                require(scv is not None and len(scv.findall("CardLayouts")) == 1
+                        and not scv.find("CardLayouts").get("CardId")
+                        and len(slots) == len(set(slots))
+                        and any(btn.get("AbilCmd") == f"{BUILD_ABILITY},Build1"
+                                and btn.get("Face") == BUILD_ABILITY and btn.get("Type") == "AbilCmd"
+                                and not btn.get("Requirements") for btn in buttons),
+                        "첫 명령 카드에 겹침과 요구조건 없는 건설 버튼")
             worker_actor = local["actor"].get(WORKER)
             require(worker_actor is not None and worker_actor.get("unitName") == WORKER
                     and worker_actor.find('./Model[@value="SCV_Stukov_Coop"]') is not None,
