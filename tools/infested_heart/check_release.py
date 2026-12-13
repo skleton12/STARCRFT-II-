@@ -14,6 +14,8 @@
   5. 스크립트: IH 함수가 선언 전에 불리지 않는지
   6. (미러를 줄 때) IH_ 레코드의 참조 ID 정의 여부, 영웅 액터 부모가 실제 유닛 액터가 아닌지
   7. 사령관 레벨 ID(<사령관>LevelNN)가 없는지
+  8. 감염된 건설로봇(SCV 액터)에 색 덧칠(SetTintColor)이 없고 스투코프 모델(SCV_Stukov_Coop)인지 (사용자 2026-12-13)
+맵 documentinfo에 StarCoop 의존성이 있으면 협동전 층도 정의 확인에 넣는다.
 Codex가 항목을 늘린다 (docs/infested_heart/WORKSPLIT_2026-12-13.md).
 """
 import os, re, sys, zipfile
@@ -54,9 +56,9 @@ def ids_in(xml_text):
     return set(re.findall(r'<C\w+ [^>]*?\bid="([^"]+)"', xml_text))
 
 
-def layer_ids(mirror):
+def layer_ids(mirror, extra=()):
     out = {c: set() for c in CAT_FILE}
-    for L in LAYERS:
+    for L in list(LAYERS) + list(extra):
         d = os.path.join(mirror, L, 'base.sc2data', 'GameData')
         if not os.path.isdir(d):
             continue
@@ -88,8 +90,10 @@ def main():
         fail(f'버전 {meta.get("version")} (0.x만)')
     if meta.get('campaign') != 'HotS':
         fail('campaign 값이 HotS가 아님')
-    base_ids = layer_ids(mirror) if mirror else None
     for m in MAPS:
+        docinfo = z.read(f'{m}/documentinfo').decode('utf-8', 'replace')
+        extra = ['mods/starcoop/starcoop.sc2mod'] if 'StarCoop' in docinfo else []
+        base_ids = layer_ids(mirror, extra) if mirror else None
         gd = f'{m}/base.sc2data/gamedata/'
         cats = {}
         for n in names:
@@ -101,6 +105,13 @@ def main():
                     fail(f'{n} XML: {e}')
                 cats[os.path.basename(n)[:-4]] = t
         alltext = '\n'.join(cats.values())
+        for scv in re.findall(r'<CActorUnit id="SCV"[^>]*>.*?</CActorUnit>', cats.get('actordata', ''), re.S):
+            if 'SetTintColor' in scv:
+                fail(f'{m}: 감염된 건설로봇(SCV)에 색 덧칠 — 스투코프 외형을 써야 함')
+            if '<Model value="SCV_Stukov_Coop"' not in scv:
+                fail(f'{m}: 감염된 건설로봇(SCV) 모델이 SCV_Stukov_Coop 아님')
+            if 'StarCoop' not in docinfo:
+                fail(f'{m}: SCV_Stukov_Coop 을 쓰는데 StarCoop 의존성 없음')
         if re.search(r'\b[A-Z][a-z]+Level\d\d\b', alltext):
             fail(f'{m}: 사령관 레벨 ID ' + ', '.join(sorted(set(re.findall(r'\b[A-Z][a-z]+Level\d\d\b', alltext)))[:5]))
         # 번역
