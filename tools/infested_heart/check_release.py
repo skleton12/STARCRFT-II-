@@ -149,11 +149,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -363,13 +363,20 @@ def check(pkg, base, reference, audit):
         require(module.count("IH_FirstHatcheryReady(") == 1 and restored_text.count("IH_FirstHatcheryReady(") == 2
                 and 'IH_Spawn("CommandCenter"' not in module,
                 "건설 완료에서만 첫 사령부 진행")
-        require(module.count("    IH_ReplaceStartingDrone();") == 1
-                and 'IH_Spawn("SISCV", UnitGetOwner(drone), UnitGetPosition(drone)' in module
-                and "gv_startingDrone = worker;" in module and "UnitRemove(drone);" in module
-                and 'UnitRefFromVariable("gv_startingDrone")' in restored_text,
-                "일반·건너뛴 인트로의 기존 첫 일꾼 자리와 선택 이벤트 재사용")
+        if version_tuple >= (0, 1, 51):
+            from build_v0151 import BUILD_ALLOW, CC_ALLOW, HARVEST_EVENT, WORKER, WORKER_ALLOW
+            from build_v0151 import patch_tutorial as patch_worker_tutorial
+
+            expected_base = patch_worker_tutorial(expected_base)
+        else:
+            WORKER = "SISCV"
+            require(module.count("    IH_ReplaceStartingDrone();") == 1
+                    and 'IH_Spawn("SISCV", UnitGetOwner(drone), UnitGetPosition(drone)' in module
+                    and "gv_startingDrone = worker;" in module and "UnitRemove(drone);" in module
+                    and 'UnitRefFromVariable("gv_startingDrone")' in restored_text,
+                    "일반·건너뛴 인트로의 기존 첫 일꾼 자리와 선택 이벤트 재사용")
         ability = local["abil"].get(BUILD_ABILITY)
-        scv = local["unit"].get("SISCV")
+        scv = local["unit"].get(WORKER)
         cc = local["unit"].get("IH_InfestedCC")
         require(ability is not None and ability.tag == "CAbilBuild" and ability.find(
             f'./InfoArray[@index="Build1"][@Unit="IH_InfestedCC"][@Time="{BUILD_TIME}"]/Button'
@@ -377,7 +384,49 @@ def check(pkg, base, reference, audit):
             and cc is not None and cc.find(f'./CostResource[@index="Minerals"][@value="{BUILD_COST}"]') is not None
             and scv is not None and scv.find(f'./AbilArray[@Link="{BUILD_ABILITY}"]') is not None
             and scv.find(f'./CardLayouts/LayoutButtons[@AbilCmd="{BUILD_ABILITY},Build1"]') is not None
-            and BUILD_ABILITY in local["button"], "SISCV 전용 사령부 건설 카드·비용·시간")
+            and BUILD_ABILITY in local["button"], "감염된 SCV 건설 카드·대상·비용·시간")
+        if version_tuple >= (0, 1, 51):
+            require("SISCV" not in local["unit"] and "SISCV" not in local["actor"]
+                    and scv is not None and scv.get("parent") is None,
+                    "협동전 SISCV 원본과 독립적인 튜토리얼 일꾼")
+            buttons = scv.findall("./CardLayouts/LayoutButtons") if scv is not None else []
+            slots = [(btn.get("Row", "0"), btn.get("Column", "0")) for btn in buttons]
+            require(scv is not None and len(scv.findall("CardLayouts")) == 1
+                    and not scv.find("CardLayouts").get("CardId")
+                    and len(slots) == len(set(slots))
+                    and any(btn.get("AbilCmd") == f"{BUILD_ABILITY},Build1"
+                            and btn.get("Face") == BUILD_ABILITY and btn.get("Type") == "AbilCmd"
+                            and not btn.get("Requirements") for btn in buttons),
+                    "첫 명령 카드에 겹침과 요구조건 없는 건설 버튼")
+            worker_actor = local["actor"].get(WORKER)
+            require(worker_actor is not None and worker_actor.get("unitName") == WORKER
+                    and worker_actor.find('./Model[@value="SCV_Stukov_Coop"]') is not None,
+                    "전용 일꾼의 스투코프 외형 연결")
+            require(all(restored_text.count(f'"{WORKER}", c_unitCreateIgnorePlacement, '
+                                           f'gv_pLAYER_02_DOMINION2, PointFromId({point})') == 1
+                        for point in (2, 24))
+                    and 'UnitRefFromVariable("gv_startingDrone")' in restored_text
+                    and HARVEST_EVENT.replace("DroneHarvest", "SCVHarvest") in restored_text,
+                    "두 인트로에서 전용 일꾼 생성 및 구출·채취 이벤트 연결")
+            require(all(module.count(call) == 1 for call in (BUILD_ALLOW, CC_ALLOW, WORKER_ALLOW))
+                    and text.count(f'TechTreeAbilityAllow(IH_PLAYER, AbilityCommand("{BUILD_ABILITY}", 0)') == 1
+                    and 'TechTreeUnitAllow(IH_PLAYER, "SISCV", true);' in module,
+                    "플레이어 1 건설 명령 및 일꾼·대상 유닛 허용")
+            build = ability.find('./InfoArray[@index="Build1"]') if ability is not None else None
+            face = build.find("Button") if build is not None else None
+            require(ability is not None and ability.get("parent") is None
+                    and ability.find('./FlagArray[@index="PeonMaintained"][@value="1"]') is not None
+                    and ability.find('./FlagArray[@index="IgnoreUnitCost"][@value="1"]') is None
+                    and ability.find('./ConstructionMover[@value="Construction"]') is not None
+                    and face is not None and not face.get("State") and not face.get("Requirements")
+                    and build.find("ValidatorArray") is None and build.find("Resource") is None,
+                    "요구조건 없는 SCV식 현장 건설과 유닛 비용 사용")
+            require(cc is not None and cc.find('./Footprint[@value="Footprint5x5Contour"]') is not None
+                    and cc.find('./PlacementFootprint[@value="Footprint5x5DropOff"]') is not None
+                    and cc.find('./Food[@value="11"]') is not None
+                    and scv is not None and scv.find('./Food[@value="-1"]') is not None
+                    and 'c_playerPropMinerals, c_playerPropOperSetTo, 300);' in restored_text,
+                    "기지 배치 발판, 시작 광물 및 일꾼·기지 보급")
         require(all(lines(files[localized(lang, "gamehotkeys")]).get("Button/Hotkey/" + BUILD_ABILITY)
                     for lang in ("kokr", *LOCALES)), "건설 버튼 단축키")
     require(restored_text == expected_base,
