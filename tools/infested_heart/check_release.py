@@ -157,10 +157,11 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    two_maps = version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3), (0, 2, 4))
+    three_maps = version_tuple == (0, 3, 1)
+    two_maps = three_maps or version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3), (0, 2, 4))
     spore_bolt = version_tuple >= (0, 2, 2) and two_maps
     air_targeting = two_maps and version_tuple >= (0, 2, 3)
-    splash = version_tuple == (0, 2, 4)
+    splash = three_maps or version_tuple == (0, 2, 4)
     require(two_maps or (0, 1, 22) <= version_tuple <= (0, 1, 55) and len(version_tuple) == 3
             and version_tuple[:2] == (0, 1), "metadata 버전")
     void = version_tuple >= (0, 1, 23)
@@ -186,10 +187,15 @@ def check(pkg, base, reference, audit):
     require(pkg.name == OUTPUT_NAME, "배포 파일명")
     from build_v0160 import MAP2
 
+    from build_v0301 import MAP3
+
     slots = (package_map, MAP2) if two_maps else (package_map,)
+    if three_maps:
+        slots += (MAP3,)
     require(all(n == "metadata.txt" or (n.startswith(slots) and ".." not in PurePosixPath(n).parts)
                 for n in files), "ZIP 맵 경로")
     second = {name.removeprefix(MAP2): files.pop(name) for name in list(files) if name.startswith(MAP2)}
+    third = {name.removeprefix(MAP3): files.pop(name) for name in list(files) if name.startswith(MAP3)}
     if void:
         files = {MAP + n[len(package_map):] if n.startswith(package_map) else n: data
                  for n, data in files.items()}
@@ -676,6 +682,9 @@ def check(pkg, base, reference, audit):
     if two_maps:
         check_back_in_the_saddle(second, files, original, external, require, spore_bolt, air_targeting, splash)
 
+    if three_maps:
+        check_rendezvous(third, files, original, external, require)
+
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
     return failures, sorted(set(notes))
@@ -1063,6 +1072,178 @@ def check_back_in_the_saddle(files, first, baseline, external, require, spore_bo
     check_construction_models(buildable, catalogs["actor"], catalogs["model"], report)
     if spore_bolt:
         check_spore_bolt(files, "", local, external, resolves_model, verify, air_targeting, splash)
+
+
+def check_rendezvous(files, first, baseline, external, require):
+    from build_v0123 import DEPENDENCIES
+    from build_v0160 import DATA_PATH, HERO, HERO_NAME, catalog_delta
+    from build_v0301 import (ADDON, BARRACKS, BAY_RESEARCH, BUILD, BUILDINGS, CC,
+                             DEFENSES, ENGINEERING, LAB_RESEARCH, RANGED_WEAPONS, RESEARCH, TECH_LAB, WORKERS)
+
+    def verify(condition, message):
+        require(condition, "zlab03 " + message)
+
+    mandatory = {"objects", "mapscript.galaxy", "mapinfo", "documentinfo", "documentheader",
+                 "regions", "triggers", "t3heightmap", "t3texturemasks", "customai",
+                 "aib58073eb.galaxy", "aic8b8f737.galaxy", "aie0c99455.galaxy"}
+    mandatory.update(name.removeprefix(MAP) for name in first if name.startswith(MAP) and name.endswith(".version"))
+    verify(mandatory <= files.keys(), "필수 맵 파일")
+    if not mandatory <= files.keys():
+        return
+    verify(tuple(node.text for node in parse(files["documentinfo"]).findall("./Dependencies/Value"))
+           == DEPENDENCIES, "의존성 순서")
+    packed = len(DEPENDENCIES).to_bytes(4, "little") + b"".join(
+        dep.encode("ascii") + b"\0" for dep in DEPENDENCIES
+    )
+    verify(files["documentheader"][44:].startswith(packed), "바이너리 헤더 의존성")
+
+    objects = parse(files["objects"])
+    units = {node.get("Id"): node for node in objects.findall("ObjectUnit")}
+    verify(units["1"].get("UnitType") == CC and units["1"].get("Position") == "31.5,26.5,0"
+           and units["1"].get("Player") == "1", "원본 위치의 감염된 사령부")
+    verify({oid for oid, node in units.items()
+            if (node.get("UnitType"), node.get("Player")) == ("SISCV", "1")} == set(WORKERS)
+           and len(objects.findall('./ObjectUnit[@Player="1"][@UnitType="Drone"]')) == 4, "혼합 일꾼 4+4")
+    script = files["mapscript.galaxy"].decode("utf-8-sig")
+    verify(script.count(f'UnitCreate(1, "{HERO}", 0, gv_pLAYER_01_USER') == 2
+           and script.count("libSwaC_gf_RegisterCampaignKerrigan(") == 1
+           and not re.search(r'KerriganGhostLab|"KerriganWalk"|"Hatchery"|MindBolt|PsionicLift|CampaignAwardAchievement', script),
+           "영웅 생성·원본 연출·튜토리얼 전환")
+    for link in (
+        'TriggerAddEventUnitBehaviorChange(TriggerCreate("IH_Convert"), null, "IH_Infesting"',
+        'TriggerAddEventTimePeriodic(TriggerCreate("IH_RefillResources"), 1.0, c_timeGame)',
+        'UnitSetPropertyInt(field, c_unitPropResources, MinI(current + IH_RESOURCE_REFILL, capacity))',
+        'UnitGroup("Extractor", c_playerAny', 'const int IH_RESOURCE_REFILL = 1;',
+        'libSwaC_gf_SetHeroPanelUnit(1, gv_kerrigan);', 'AchievementsDisable(1);',
+        'AbilityCommand("RallyCommand", 0), PointFromId(80)',
+        'c_gameOverVictory', 'c_gameOverDefeat',
+    ):
+        verify(link in script, f"스크립트 연결 {link}")
+    for oid, node in units.items():
+        if cap := node.get("Resources"):
+            xy = ", ".join(node.get("Position").split(",")[:2])
+            field = f"IH_GasDeposit(Point({xy}))" if node.get("UnitType") == "VespeneGeyser" else f"UnitFromId({oid})"
+            verify(f"IH_Refill({field}, {cap});" in script, f"지점 회복 상한 {oid}")
+    verify(set(re.findall(r"IH_BuffTerranEnemy\((\d+)\)", script)) == {"3", "4", "7"}
+           and all(f"UnitSetPropertyFixed(UnitFromId({oid}), c_unitPropLifeMax" in script
+                   for oid in DEFENSES), "자치령 슬롯 및 벙커 강화")
+
+    ko = lines(files.get("kokr.sc2data/localizeddata/gamestrings.txt", b""))
+    verify(ko.get("Unit/Name/" + HERO) == HERO_NAME and
+           all(not value or (re.search("[가-힣]", value.partition(" /// ")[0])
+                             and value.partition(" /// ")[2]) or key.startswith("Param/Expression/") or value == "0 /// 0"
+               for key, value in ko.items()),
+           "한국어 /// English")
+    en = {key: value.rsplit(" /// ", 1)[-1] for key, value in ko.items()}
+    for lang in ("kokr", *LOCALES):
+        root = f"{lang}.sc2data/localizeddata/"
+        if lang != "kokr":
+            verify(lines(files.get(root + "gamestrings.txt", b"")) == en, f"{lang} 영어 원문 일치")
+        keys = lines(files.get(root + "gamehotkeys.txt", b""))
+        verify(all(keys.get("Button/Hotkey/" + face) for face in
+                   (TECH_LAB, ENGINEERING, BARRACKS, *("IH_Research_" + rid for rid in RESEARCH))), f"{lang} 단축키")
+
+    local = defaultdict(dict)
+    for name, data in files.items():
+        if name.endswith(".xml") or name in ("objects", "documentinfo", "regions", "triggers", "customai"):
+            tree = parse(data)
+            if name.startswith(DATA_PATH) and name.endswith("data.xml"):
+                kind = name[len(DATA_PATH):-len("data.xml")]
+                records = [node for node in tree if node.get("id")]
+                local[kind] = {node.get("id"): node for node in records}
+                verify(len(records) == len(local[kind]), f"중복 카탈로그 ID {kind}")
+                for node in records:
+                    parent = node.get("parent")
+                    if parent and kind not in ("light", "soundtrack"):
+                        verify(parent in local[kind] or parent in external[kind]
+                               or tree.find(f'./*[@id="{parent}"]') is not None,
+                               f"카탈로그 부모 {kind}:{parent}")
+    shared = {"IH_DefiledOne", "IH_DefiledOneBurrowed", "IH_InfectionSpores",
+              "IH_InfestStructure", "IH_SummonInfestedTerrans", "IH_InfestedCC"}
+    for name, records in catalog_delta(first, baseline):
+        kind = name[len(DATA_PATH):-len("data.xml")]
+        for record in records:
+            rid = record.get("id")
+            if rid in shared:
+                actual = local[kind].get(rid)
+                if rid == CC and kind == "unit" and actual is not None:
+                    actual = parse(ET.tostring(actual))
+                    for xpath in ('AbilArray[@Link="TrainQueen"]', 'AbilArray[@Link="RallyHatchery"]',
+                                  'CardLayouts/LayoutButtons[@AbilCmd="TrainQueen,Train1"]'):
+                        node = actual.find(xpath)
+                        verify(node is not None, f"사령부 원본 튜토리얼 {xpath}")
+                        if node is not None:
+                            parent = actual.find("CardLayouts") if "/" in xpath else actual
+                            parent.remove(node)
+                verify(actual is not None and record_shape(actual) == record_shape(record),
+                       f"공유 카탈로그 {kind}:{rid}")
+
+    def has(kind, rid, path):
+        return local[kind].get(rid, ET.Element("Missing")).find(path) is not None
+
+    verify(has("behavior", "MineralFieldMinerals", 'Flags[@index="RemoveWhenEmpty"][@value="0"]')
+           and has("behavior", "MineralFieldMinerals", 'Capacity[@value="1950"]')
+           and has("behavior", "HarvestableVespeneGeyserGasZerg", 'Capacity[@value="3000"]'),
+           "광물 고갈 후 존속·추출장 매장량 상한")
+    verify(has("abil", ADDON, f'InfoArray[@Unit="{TECH_LAB}"]')
+           and has("unit", TECH_LAB, f'AddedOnArray[@UnitLink="{BARRACKS}"]')
+           and has("unit", BARRACKS, f'CardLayouts/LayoutButtons[@AbilCmd="{ADDON},Build1"]'),
+           "병영 기술실 부착 경로")
+    for structure, slot in ((CC, 1), (BARRACKS, 2), (ENGINEERING, 3)):
+        verify(has("abil", BUILD, f'InfoArray[@index="Build{slot}"][@Unit="{structure}"]')
+               and has("unit", "SISCV", f'CardLayouts[@index="1"]/LayoutButtons[@AbilCmd="{BUILD},Build{slot}"]'),
+               f"건설로봇 건설 탭 {structure}")
+    for research_id, upgrades, structure in (
+        (LAB_RESEARCH, tuple(RESEARCH)[:3], TECH_LAB),
+        (BAY_RESEARCH, tuple(RESEARCH)[3:], ENGINEERING),
+    ):
+        for index, upgrade in enumerate(upgrades, 1):
+            info = local["abil"][research_id].find(f'InfoArray[@index="Research{index}"]')
+            req = "IH_Learn_" + upgrade
+            verify(info is not None and info.get("Time") == "60" and info.get("Upgrade") == upgrade
+                   and {node.get("index"): node.get("value") for node in info.findall("Resource")}
+                   == {"Minerals": "100", "Vespene": "100"}
+                   and info.find(f'Button[@Requirements="{req}"]') is not None
+                   and has("requirement", req, f'NodeArray[@index="Show"][@Link="{req}Not"]')
+                   and has("requirementnode", req + "Not", f'OperandArray[@value="{req}Count"]')
+                   and has("requirementnode", req + "Count", f'Count[@State="QueuedOrBetter"][@Link="{upgrade}"]')
+                   and has("unit", structure,
+                           f'CardLayouts/LayoutButtons[@AbilCmd="{research_id},Research{index}"]'),
+                   f"유료 연구 및 중복 방지 {upgrade}")
+    for weapon, damage in RANGED_WEAPONS.items():
+        hit = "IH_Plagued_" + weapon
+        verify(has("upgrade", "SIMarineTrooperRange", f'EffectArray[@Reference="Weapon,{weapon},Range"][@Value="1"]')
+               and has("weapon", weapon, f'Effect[@value="{hit}"]')
+               and has("effect", hit, f'EffectArray[@value="{damage}"]')
+               and has("effect", hit, 'EffectArray[@value="IH_ApplyPlague"]'),
+               f"망막 증강·역병 탄약 {weapon}")
+    verify(has("effect", "IH_ApplyPlague", 'ValidatorArray[@value="HavePlaguedMunitions"]')
+           and has("effect", "IH_ApplyPlague", 'Behavior[@value="SIInfestedTrooperMarinePlaguedMunitions"]')
+           and all(has("unit", unit, 'BehaviorArray[@Link="StukovInfestedCivilianSpawnBroodlingOnDeath"]')
+                   for unit in ("InfestedCivilian", "InfestedCivilianBurrowed")),
+           "연구 완료 후 원본 협동전 효과")
+    verify(has("abil", "TrainQueen", 'InfoArray[@index="Train1"]/Button[@Requirements="HaveSpawningPool"]')
+           and 'TechTreeAbilityAllow(1, AbilityCommand("TrainQueen", 0), true);' in script,
+           "여왕 원본 생산 조건과 명령")
+    for rid in BUILDINGS:
+        verify(has("upgrade", "IH_BuildingArmor", f'EffectArray[@Reference="Unit,{rid},LifeArmor"][@Value="2"]')
+               and has("upgrade", "IH_BuildingLife", f'EffectArray[@Reference="Unit,{rid},LifeMax"][@Value="150"]'),
+               f"건물 연구 효과 {rid}")
+    catalogs = {
+        kind: {rid: [*external[kind].get(rid, []), *([local[kind][rid]] if rid in local[kind] else [])]
+               for rid in external[kind].keys() | local[kind].keys()}
+        for kind in ("abil", "actor", "model", "unit")
+    }
+
+    def resolves_model(rid):
+        return bool(construction_model_path(catalogs["model"], rid))
+
+    check_production(catalogs, local, lambda message: verify(False, message))
+    check_construction_models({CC, BARRACKS, ENGINEERING, TECH_LAB}, catalogs["actor"], catalogs["model"],
+                              lambda message: verify(False, message))
+    for problem in check_infection_paths(local, external, resolves_model, True):
+        verify(False, problem)
+    check_spore_bolt(files, "", local, external, resolves_model, verify, True, True)
 
 
 def check_spore_bolt(files, prefix, local, external, resolves_model, require, air_targeting, splash):
