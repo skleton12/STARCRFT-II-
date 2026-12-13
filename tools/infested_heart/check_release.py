@@ -142,6 +142,105 @@ def record_shape(entry):
     return (entry.tag, entry.attrib, tuple(record_shape(child) for child in entry))
 
 
+def check_si_structures(files, external, mission, require):
+    from build_v0307 import (DATA_PATH, FLIGHT, LOCK as SI_LOCK, PORTRAIT, PORTRAIT_ACTOR,
+                             RECORD_IDS, RESULTS, UNITS, inherited_arrays, replace_ids, text_member)
+    from build_v0306 import STRUCTURES
+    from build_v0301 import ADDON, BAY_RESEARCH, BUILD, LAB_RESEARCH, TECH_LAB
+
+    def verify(condition, message):
+        require(condition, f"zlab{mission:02} SI {message}")
+
+    for name, data in files.items():
+        if text_member(name):
+            verify(replace_ids(data, RECORD_IDS) == data, f"IH_ 건물 잔존 참조 {name}")
+
+    def records(kind):
+        return {node.get("id"): node for node in parse(files[DATA_PATH + kind + "data.xml"])}
+
+    units, abilities, actors = (records(kind) for kind in ("unit", "abil", "actor"))
+    script = files["mapscript.galaxy"].decode("utf-8-sig")
+    match = re.search(r'string IH_BuildingType\(string original\) \{(.*?)\n\}', script, re.S)
+    verify(match is not None and dict(re.findall(
+        r'if \(original == "([^"]+)"\) \{ return "([^"]+)"; \}', match[1])) == RESULTS, "바이로파지 결과")
+    verify([node.get("Unit") for node in abilities[BUILD].findall("InfoArray")] ==
+           [UNITS[entry[0]] for entry in STRUCTURES], "건설 결과")
+    lab = UNITS[TECH_LAB]
+    for rid, commands in {
+        "SICommandCenter": ("RallyCommand,Rally1", "SICommandCenterTrain,Train1"),
+        "SIBarracks": ("IH_BarracksTrain,Train1", "IH_BarracksTrain,Train2", f"{ADDON},Build1"),
+    }.items():
+        unit = units.get(rid, ET.Element("Missing"))
+        for command in commands:
+            verify(unit.find(f'AbilArray[@Link="{command.split(",")[0]}"]') is not None
+                   and unit.find(f'CardLayouts/LayoutButtons[@AbilCmd="{command}"]') is not None,
+                   f"{rid} {command}")
+    verify(abilities.get(ADDON, ET.Element("Missing")).find(
+        f'InfoArray[@index="Build1"][@Unit="{lab}"][@Time="18"]') is not None, "병영 기술실")
+    for rid, source_link, count in ((lab, LAB_RESEARCH, 3),
+                                    ("SIEngineeringBay", BAY_RESEARCH, 2)):
+        research = abilities.get(source_link, ET.Element("Missing"))
+        verify(len(research.findall("InfoArray")) == count and all(
+            units.get(rid, ET.Element("Missing")).find(
+                f'CardLayouts/LayoutButtons[@AbilCmd="{source_link},{info.get("index")}"]') is not None
+            and info.find('Button[@Requirements]') is not None for info in research.findall("InfoArray")),
+            f"{rid} 연구")
+
+    coop = {rid: layers[-1] for rid, layers in external["unit"].items()}
+    for rid in UNITS.values():
+        unit = units.get(rid, ET.Element("Missing"))
+        verify(bool(external["unit"].get(rid)) and unit.tag == "CUnit", f"{rid} StarCoop 및 맵 정의")
+        if rid not in coop:
+            continue
+        source = inherited_arrays(rid, coop)
+        for tag, path in (("AbilArray", "AbilArray"), ("LayoutButtons", "CardLayouts/LayoutButtons")):
+            entries = unit.findall(path)
+            by_index = {node.get("index"): node for node in entries}
+            verify(len(entries) == len(by_index) and all(
+                node.get("removed") == "1" or (
+                    node.get("Link") if tag == "AbilArray" else node.get("Face") and node.get("Type")
+                ) for node in entries), f"{rid} {tag} 빈 항목 또는 중복")
+            for index, inherited in enumerate(source[path]):
+                local = by_index.get(str(index))
+                flight = FLIGHT.search(inherited.get("AbilCmd", inherited.get("Link", "")))
+                verify((local is None) if flight else (local is not None),
+                       f"{rid} {tag} 상속 슬롯 {index}")
+        verify(not any(SI_LOCK.search(value) for node in unit.iter()
+                       for key, value in node.attrib.items() if key in {"Requirements", "Link", "Face"}),
+               f"{rid} 레벨·위신 요구조건")
+    hero = actors.get("IH_DefiledOne", ET.Element("Missing"))
+    portrait = actors.get(PORTRAIT_ACTOR, ET.Element("Missing"))
+    verify(hero.find(f'PortraitModel[@value="{PORTRAIT}"]') is not None
+           and hero.find(f'PortraitActor[@value="{PORTRAIT_ACTOR}"]') is not None
+           and portrait.tag == "CActorPortrait" and portrait.find(f'Model[@value="{PORTRAIT}"]') is not None
+           and bool(construction_model_path(external["model"], PORTRAIT)), "영웅 패널 감염충 초상화")
+
+
+def legacy_structure_view(files):
+    # The earlier release checks compare against original mission and pre-migration
+    # patch fixtures. Normalize only the migrated IDs and layer indexes for those checks.
+    from build_v0307 import DATA_PATH, RECORD_IDS, UNITS, replace_ids, text_member
+
+    reverse = {new: old for old, new in RECORD_IDS.items()}
+    normalized = {name: replace_ids(data, reverse) if text_member(name) else data
+                  for name, data in files.items()}
+    for name, data in normalized.items():
+        if name.endswith(DATA_PATH + "unitdata.xml"):
+            root = parse(data)
+            for unit in root:
+                if unit.get("id") not in UNITS:
+                    continue
+                for parent in (unit, *unit.findall("CardLayouts")):
+                    for node in list(parent):
+                        if node.tag in {"AbilArray", "BehaviorArray", "LayoutButtons", "CardLayouts", "TechAliasArray"}:
+                            if node.get("removed") == "1":
+                                parent.remove(node)
+                            else:
+                                node.attrib.pop("index", None)
+            normalized[name] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    return normalized
+
+
 def check(pkg, base, reference, audit):
     failures = []
     notes = []
@@ -158,6 +257,7 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
+    si_structures = version_tuple >= (0, 3, 7)
     check_construction_menu = version_tuple >= (0, 3, 6)
     check_revival = version_tuple >= (0, 3, 5)
     check_compound = version_tuple >= (0, 3, 4)
@@ -182,6 +282,12 @@ def check(pkg, base, reference, audit):
                 BUILDINGS[key] = "IH_" + BUILDINGS[key]
     stukov_skin = (0, 1, 32) <= version_tuple < (0, 1, 37) or version_tuple >= (0, 1, 44)  # 0.1.37: 메뉴 문제 확인용으로 StarCoop 다시 제거  # 0.1.32: 감염된 SCV 외형만 스투코프 (StarCoop 의존성 복귀)
     external, natives = read_reference(reference, void, no_coop and not stukov_skin, version_tuple >= (0, 1, 28))
+    if si_structures:
+        for mission in (1, 2, 3):
+            prefix = f"zlab{mission:02}.SC2Map/"
+            check_si_structures({name.removeprefix(prefix): data for name, data in files.items()
+                                 if name.startswith(prefix)}, external, mission, require)
+        files = legacy_structure_view(files)
     from build_v0122 import update_header
 
     if void:
@@ -226,6 +332,17 @@ def check(pkg, base, reference, audit):
             b"InfestedColonist_Structure_Stukov_Coop_Placement",
             b"StukovInfestedCivilianSpawnBroodlingOnDeath",
         } if check_compound else set()
+        if si_structures:
+            from build_v0304 import BROOD
+            compound_links.update(f"IH_Learn_{BROOD}{suffix}".encode() for suffix in ("", "Not", "Count"))
+            compound_links.add(f"IH_Research_{BROOD}".encode())
+            compound_links.update(token.encode() for token in (
+                "SITerranAddOns", "SITechLabBuild", "SITechLabIsDetached", "SIBarracksTechLab",
+                "SITechLab_Birth", "SITechLab_Ready", "SITechLab_What", "SITechLab_Yes",
+                "TechLab_Stukov_COOP", "TechLab_Stukov_COOP_Death", "TechLab_Stukov_COOP_Placement",
+                "TechLabDetached_Stukov_COOP_Death", "SIBuilding_ExplosionMedium", "SITerran_BuildingPlacement",
+                "SIMarineTrooperRange", "SIMarinePlaguedMunitions", "SIInfestedTrooperMarinePlaguedMunitions",
+            ))
         left = []
         for name, data in files.items():
             if name == DATA + "unitdata.xml" and version_tuple >= (0, 1, 50):
@@ -714,7 +831,7 @@ def check(pkg, base, reference, audit):
         require(False, details)
 
     if version_tuple >= (0, 1, 55):
-        check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require)
+        check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require, si_structures)
 
     if spore_bolt:
         check_spore_bolt(files, MAP, local, external, resolves_model, require, air_targeting, splash)
@@ -1156,7 +1273,7 @@ def check_infested_placement(files, external, mission, require, compound=False):
                f"{clone_id} 점막 검사 해제 및 원본 지형·충돌 조건")
 
 
-def check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require):
+def check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require, si_structures):
     from build_v0154 import BURROWED, HERO
     from build_v0155 import (
         EGG_OFFSETS, HOTKEY, STRINGS, SUMMON, SUMMON_COOLDOWN, SUMMON_ENERGY,
@@ -1232,7 +1349,9 @@ def check_lab_rat_final(files, local, external, module, raw_base, resolves_model
 
     for kind, rid, stats in (
         *(("unit", rid, stats) for rid, stats in UNIT_STATS.items()),
-        ("weapon", "InfestedTerranCampaign", {"Range": "5", "Period": "0.61", "Effect": "InfestedTerranCampaign"}),
+        ("weapon", "InfestedTerranCampaign", {"Range": "5", "Period": "0.61",
+                                              "Effect": ("IH_Plagued_InfestedTerranCampaign" if si_structures
+                                                         else "InfestedTerranCampaign")}),
         ("effect", "InfestedTerranCampaign", {"Amount": "6"}),
     ):
         node = local[kind].get(rid)
