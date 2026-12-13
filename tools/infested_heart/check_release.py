@@ -157,7 +157,8 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    three_maps = version_tuple == (0, 3, 1)
+    check_scv_economy = version_tuple == (0, 3, 2)
+    three_maps = check_scv_economy or version_tuple == (0, 3, 1)
     two_maps = three_maps or version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3), (0, 2, 4))
     spore_bolt = version_tuple >= (0, 2, 2) and two_maps
     air_targeting = two_maps and version_tuple >= (0, 2, 3)
@@ -216,7 +217,7 @@ def check(pkg, base, reference, audit):
         left = []
         for name, data in files.items():
             if name == DATA + "unitdata.xml" and version_tuple >= (0, 1, 50):
-                data = data.replace(b'<AbilArray Link="SIAdvancedBuild" removed="1"/>', b"", 1)
+                data = re.sub(rb'<AbilArray Link="SIAdvancedBuild" removed="1"\s*/>', b"", data)
             if (name.startswith(DATA) or name == MAP + "mapscript.galaxy") and stukov.search(data):
                 left.append(name)
         require(not left, "스투코프 감염 참조 0개(감염된 SCV 외형 제외): " + ", ".join(sorted(left)))
@@ -685,9 +686,89 @@ def check(pkg, base, reference, audit):
     if three_maps:
         check_rendezvous(third, files, original, external, require)
 
+    if check_scv_economy:
+        for mission, entries in enumerate(
+            ({name.removeprefix(MAP): data for name, data in files.items() if name.startswith(MAP)},
+             second, third), 1,
+        ):
+            check_worker_economy(entries, external, mission, require)
+
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
     return failures, sorted(set(notes))
+
+
+def check_worker_economy(files, external, mission, require):
+    from build_v0302 import (BUILD, CC, COCOON, DATA_PATH, HATCH, RALLY, SCV, TRAIN,
+                             build_structures, economy_permissions)
+
+    def verify(condition, message):
+        require(condition, f"zlab{mission:02} {message}")
+
+    unit = {node.get("id"): node for node in parse(files[DATA_PATH + "unitdata.xml"])}
+    abilities = {node.get("id"): node for node in parse(files[DATA_PATH + "abildata.xml"])}
+    workers = (SCV, "IH_TutorialSCV") if mission == 1 else (SCV,)
+    for worker_id in workers:
+        worker = unit.get(worker_id, ET.Element("Missing"))
+        link = worker.find(f'AbilArray[@Link="{BUILD}"]')
+        submenu = worker.find('CardLayouts[1]/LayoutButtons[@Face="TerranBuild"]'
+                              '[@Type="Submenu"][@SubmenuCardId="TBl1"]')
+        verify(link is not None and link.get("removed") != "1"
+               and submenu is not None and submenu.get("removed") != "1"
+               and worker.find('CardLayouts[@CardId="TBl1"]/LayoutButtons[@Type="CancelSubmenu"]') is not None,
+               f"{worker_id} 기본 건설 탭 연결")
+        build = abilities.get(BUILD, ET.Element("Missing"))
+        for slot, (target, face, _, _, _) in enumerate(build_structures(mission), 1):
+            command = f"Build{slot}"
+            button = worker.find(f'CardLayouts[@CardId="TBl1"]/LayoutButtons[@AbilCmd="{BUILD},{command}"]')
+            info = build.find(f'InfoArray[@index="{command}"][@Unit="{target}"]/Button')
+            verify(button is not None and button.get("Face") == face and button.get("removed") != "1"
+                   and target in unit and info is not None and info.get("DefaultButtonFace") == face
+                   and not info.get("Requirements") and info.get("State") != "Restricted",
+                   f"{worker_id} {target} 건설 명령·대상·요구조건")
+
+    center = unit.get(CC, ET.Element("Missing"))
+    for ability, command in ((TRAIN, "Train1"), (RALLY, "Rally1")):
+        link = center.find(f'AbilArray[@Link="{ability}"]')
+        button = center.find(f'CardLayouts[1]/LayoutButtons[@Type="AbilCmd"][@AbilCmd="{ability},{command}"]')
+        verify(link is not None and link.get("removed") != "1"
+               and button is not None and button.get("removed") != "1" and not button.get("Requirements"),
+               f"{CC} {command} 버튼·능력")
+    train_layers = list(external["abil"].get(TRAIN, ()))
+    if TRAIN in abilities:
+        train_layers.append(abilities[TRAIN])
+    train = [info for layer in train_layers if (info := layer.find('InfoArray[@index="Train1"]')) is not None]
+    outputs = [child.get("value") for info in train for child in info.findall("Unit")]
+    verify(outputs == [COCOON] and all(
+        not button.get("Requirements") and button.get("State") != "Restricted"
+        for info in train for button in info.findall("Button")
+    ), "SCV 고치 생산 대상·요구조건")
+    cocoon = external["unit"].get(COCOON, ())
+    hatch = abilities.get(HATCH, ET.Element("Missing"))
+    verify(any(node.find(f'AbilArray[@Link="{HATCH}"]') is not None
+               and node.find('CostResource[@index="Minerals"][@value="50"]') is not None for node in cocoon)
+           and any(node.find(f'InfoArray[@index="Train1"]/Unit[@value="{SCV}"]') is not None
+                   for node in external["abil"].get(HATCH, ()))
+           and hatch.find('Flags[@index="IgnoreUnitCost"][@value="1"]') is not None
+           and hatch.find('InfoArray[@index="Train1"]/Resource[@index="Minerals"][@value="0"]') is not None,
+           "SCV 생산 광물 50 및 부화 비용 0")
+
+    script = files["mapscript.galaxy"].decode("utf-8-sig")
+    permissions = economy_permissions(mission)
+    if mission == 1:
+        permissions += [
+            f'    TechTreeUnitAllow(IH_PLAYER, "{target}", true);'
+            for target in (CC, SCV, "IH_TutorialSCV")
+        ] + [
+            f'    TechTreeAbilityAllow(IH_PLAYER, AbilityCommand("{command}", 0), true);'
+            for command in (BUILD, TRAIN)
+        ]
+    else:
+        script = script.split("bool gt_Init01Technology_Func (", 1)[-1].split("void gt_Init01Technology_Init (", 1)[0]
+        verify("libSwaC_gf_SetTechRestrictionsCallback(TriggerGetCurrent());" in script,
+               "캠페인 기술 제한 콜백 연결")
+    for permission in permissions:
+        verify(permission in script, f"플레이어 기술 허용 {permission.strip()}")
 
 
 def check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require):
