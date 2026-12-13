@@ -13,7 +13,9 @@ from build_v0121 import BUILDINGS as SI_BUILDINGS, DATA, LOCALES, LOCKED_BUTTONS
 
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
-from check_construction_models import catalog_tree, check_construction_models
+from check_construction_models import (
+    catalog_chain, catalog_tree, check_construction_models, construction_model_path,
+)
 
 LAYER_PATHS = (
     "mods/core.sc2mod",
@@ -154,11 +156,12 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52", "0.1.53"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    require((0, 1, 22) <= version_tuple <= (0, 1, 54) and len(version_tuple) == 3
+            and version_tuple[:2] == (0, 1), "metadata 버전")
+    void = version_tuple >= (0, 1, 23)
+    hots_slot = version_tuple >= (0, 1, 25)
+    no_coop = version_tuple >= (0, 1, 24)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -230,6 +233,10 @@ def check(pkg, base, reference, audit):
         if version_tuple >= (0, 1, 53):
             from build_v0153 import STRINGS as BUILD_MENU_STRINGS
 
+            if version_tuple >= (0, 1, 54):
+                from build_v0154 import STRINGS as DRONE_STRINGS
+
+                BUILD_MENU_STRINGS = BUILD_MENU_STRINGS | DRONE_STRINGS
             STRINGS = STRINGS | BUILD_MENU_STRINGS
         require(all(ko.get(k) == f"{kr} /// {en}" for k, (kr, en) in STRINGS.items()),
                 "건설 튜토리얼 표시 문자열")
@@ -277,7 +284,7 @@ def check(pkg, base, reference, audit):
         catalogs = {
             kind: {rid: [*external[kind].get(rid, []), *([local[kind][rid]] if rid in local[kind] else [])]
                    for rid in external[kind].keys() | local[kind].keys()}
-            for kind in ("abil", "actor", "model")
+            for kind in ("abil", "actor", "model", "unit")
         }
         buildable = {
             info.get("Unit")
@@ -285,9 +292,17 @@ def check(pkg, base, reference, audit):
             if ability.tag == "CAbilBuild"
             for info in ability.findall("InfoArray")
         }
-        check_construction_models(buildable & (local["unit"].keys() - external["unit"].keys()),
+        scoped_buildings = buildable & (local["unit"].keys() - external["unit"].keys())
+        if version_tuple >= (0, 1, 54):
+            scoped_buildings.update(
+                info.get("Unit") for ability in local["abil"].values() if ability.tag == "CAbilBuild"
+                for info in ability.findall("InfoArray") if info.get("Unit")
+            )
+        check_construction_models(scoped_buildings,
                                   catalogs["actor"], catalogs["model"],
                                   lambda problem: require(False, problem))
+        if version_tuple >= (0, 1, 54):
+            check_production(catalogs, local, lambda problem: require(False, problem))
 
     def exists(kind, rid):
         return not rid or "##" in rid or rid in local[kind] or rid in external[kind]
@@ -325,7 +340,7 @@ def check(pkg, base, reference, audit):
             require(not any(p is not None and p.get("unitName") and not p.get("default") for p in parents),
                     f"실제 유닛 액터 상속 {rid} → {parent}")
             if node.tag == "CActorUnit" and not imported:
-                redundant = [e for e in node.findall("On") if e.get("Terms", "").startswith("UnitBirth.")
+                redundant = [e for e in node.findall("On") if e.get("Terms", "").split(";")[0] in {"UnitBirth.*", f'UnitBirth.{node.get("unitName")}'}
                              and e.get("Send") == "Create"]
                 require(not redundant, f"상속된 UnitBirth Create 중복 {rid}")
         if kind == "model":
@@ -401,6 +416,10 @@ def check(pkg, base, reference, audit):
                     from build_v0153 import patch_tutorial as patch_build_menu_tutorial
 
                     expected_base = patch_build_menu_tutorial(expected_base)
+                    if version_tuple >= (0, 1, 54):
+                        from build_v0154 import patch_tutorial as patch_drone_tutorial
+
+                        expected_base = patch_drone_tutorial(expected_base)
                     for lang in ("kokr", *LOCALES):
                         strings = lines(files[localized(lang, "gamestrings")])
                         require(all(strings.get(key) == (f"{ko} /// {en}" if lang == "kokr" else en)
@@ -416,9 +435,15 @@ def check(pkg, base, reference, audit):
                              else "CardLayouts")
                 for worker_id in (WORKER, "SISCV"):
                     worker = local["unit"].get(worker_id)
-                    require(worker is not None and worker.find('./AbilArray[@Link="ZergBuild"]') is not None
-                            and worker.find(f'./{pool_card}/LayoutButtons[@AbilCmd="ZergBuild,Build4"]') is not None,
-                            f"{worker_id} 산란못 건설 명령")
+                    if version_tuple >= (0, 1, 54):
+                        require(worker is None or (
+                            worker.find('./AbilArray[@Link="ZergBuild"]') is None
+                            and worker.find('./CardLayouts/LayoutButtons[@AbilCmd="ZergBuild,Build4"]') is None
+                        ), f"{worker_id}에 산란못 건설 명령이 남음")
+                    else:
+                        require(worker is not None and worker.find('./AbilArray[@Link="ZergBuild"]') is not None
+                                and worker.find(f'./{pool_card}/LayoutButtons[@AbilCmd="ZergBuild,Build4"]') is not None,
+                                f"{worker_id} 산란못 건설 명령")
         else:
             WORKER = "SISCV"
             require(module.count("    IH_ReplaceStartingDrone();") == 1
@@ -451,7 +476,7 @@ def check(pkg, base, reference, audit):
                                      '[@SubmenuCardId="TBl1"][@Row="2"][@Column="0"]') in buttons
                         and all(btn.get("AbilCmd") not in {f"{BUILD_ABILITY},Build1", "ZergBuild,Build4"}
                                 for btn in buttons)
-                        and submenu is not None and len(submenu.findall("LayoutButtons")) == 3
+                        and submenu is not None and len(submenu.findall("LayoutButtons")) == (2 if version_tuple >= (0, 1, 54) else 3)
                         and submenu.find(f'./LayoutButtons[@Face="{BUILD_ABILITY}"][@Type="AbilCmd"]'
                                          f'[@AbilCmd="{BUILD_ABILITY},Build1"][@Row="0"][@Column="0"]') is not None
                         and submenu.find('./LayoutButtons[@Type="CancelSubmenu"][@Row="2"][@Column="4"]') is not None,
@@ -638,6 +663,83 @@ def check(pkg, base, reference, audit):
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
     return failures, sorted(set(notes))
+
+
+def check_production(catalogs, local, report):
+    """맵이 추가·변경·연결한 생산과 중간형의 부화 명령을 검사한다."""
+    abilities = catalogs["abil"]
+    commands = defaultdict(set)
+    for unit in local["unit"].values():
+        for button in unit.findall("./CardLayouts/LayoutButtons"):
+            ability, _, command = button.get("AbilCmd", "").partition(",")
+            if command:
+                commands[ability].add(command)
+    for ability, node in local["abil"].items():
+        if node.tag == "CAbilTrain":
+            commands[ability].update(info.get("index", "Train1") for info in node.findall("InfoArray"))
+    commands["LarvaTrain"].update(("Train1", "Train2", "Train3"))
+
+    actors_by_unit = defaultdict(list)
+    for actor, layers in catalogs["actor"].items():
+        for unit in {record.get("unitName") for record in layers if record.tag == "CActorUnit"} - {None}:
+            actors_by_unit[unit].append(actor)
+
+    def check_model(unit):
+        for actor in actors_by_unit[unit]:
+            chain = catalog_chain(catalogs["actor"], actor)
+            model = next((node.get("value", "") for record in chain
+                          if (node := record.find("Model")) is not None), actor)
+            model = model.replace("##unitName##", unit).replace("##id##", actor)
+            if construction_model_path(catalogs["model"], model):
+                return
+        report(f"{unit}: 생산 액터 또는 모델 경로 해석 실패")
+
+    def check_hatch(cocoon, ability, chain, command, info):
+        ignore_cost = next((flag.get("value") for record in chain
+                            if (flag := record.find('./Flags[@index="IgnoreUnitCost"]')) is not None), "0")
+        resources = {}
+        for layer in reversed(info):
+            resources.update({node.get("index"): node.get("value", "0")
+                              for node in layer.findall("Resource")})
+        if ignore_cost != "1" or any(float(value) != 0 for value in resources.values()):
+            report(f"{cocoon}: {ability},{command} 부화 비용 0 필요")
+
+    pending = [(ability, command, None) for ability, entries in commands.items() for command in entries]
+    seen = set()
+    while pending:
+        ability, command, source = pending.pop()
+        if (ability, command, source) in seen:
+            continue
+        seen.add((ability, command, source))
+        chain = list(catalog_chain(abilities, ability))
+        if not chain or (chain[0].tag != "CAbilTrain" and
+                         (source is None or chain[0].tag != "CAbilMorph")):
+            continue
+        selector = f'./InfoArray[@index="{command}"]' if command != "Execute" else './InfoArray'
+        info = [element for record in chain if (element := record.find(selector)) is not None]
+        morph_unit = next((node.get("value") for record in chain
+                           if (node := record.find("MorphUnit")) is not None), None)
+        if morph_unit:
+            check_model(morph_unit)
+            if any(record.find(f'./AbilArray[@Link="{ability}"]') is not None
+                   for record in catalog_chain(catalogs["unit"], morph_unit)):
+                source = morph_unit
+        if source:
+            check_hatch(source, ability, chain, command, info)
+        output = next((layer for layer in info if layer.findall("Unit") or layer.get("Unit")), None)
+        if output is None:
+            continue
+        units = {node.get("value") for node in output.findall("Unit")} | {output.get("Unit")}
+        for unit in units - {None, ""}:
+            check_model(unit)
+            unit_chain = list(catalog_chain(catalogs["unit"], unit))
+            if not any(re.search(r"Egg|Cocoon", record.get("id", ""), re.I) for record in unit_chain):
+                continue
+            for record in unit_chain:
+                for button in record.findall("./CardLayouts/LayoutButtons"):
+                    followup, _, slot = button.get("AbilCmd", "").partition(",")
+                    if slot.startswith("Train") or slot == "Execute":
+                        pending.append((followup, slot, unit))
 
 
 def check_infection_paths(local, external, resolves_model, void):
