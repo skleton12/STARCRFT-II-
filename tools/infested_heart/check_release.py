@@ -51,6 +51,7 @@ UNIT_CALL_ARG = {"UnitCreate": 1, "IH_Spawn": 0, "TechTreeUnitAllow": 1}
 FUNCTION_CONTROL = {"if", "else", "for", "while", "switch", "return"}
 # NativeLib 공개 API의 시그니처. 0.1.20 감사 시 리소스 UI 호출을 확인한다.
 LIBRARY_SIGNATURES = {
+    "libSwaC_gf_SetHeroPanelUnit": (2, 0),
     "libNtve_gf_CreateDialogItemImage": (12, 0),
     "libNtve_gf_SetDialogItemAcceptMouse": (3, 0),
 }
@@ -157,6 +158,7 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
+    check_revival = version_tuple >= (0, 3, 5)
     check_compound = version_tuple >= (0, 3, 4)
     check_creep_placement = version_tuple >= (0, 3, 3)
     check_scv_economy = check_creep_placement or version_tuple == (0, 3, 2)
@@ -549,6 +551,12 @@ def check(pkg, base, reference, audit):
         block = Path(__file__).with_name("compound.galaxy").read_text().rstrip() + "\n\n"
         restored_text = restored_text.replace(block.replace("\n", "\r\n"), "", 1)
         restored_text = restored_text.replace("    IH_InitCompound();\r\n", "", 1)
+    if check_revival:
+        from build_v0305 import DEFEAT_PENDING, DEFEAT_TEST, patch_function
+
+        if DEFEAT_PENDING + DEFEAT_TEST in restored_text:
+            restored_text = patch_function(restored_text, "gt_DefeatAllUnitsKilled",
+                                           DEFEAT_PENDING + DEFEAT_TEST, DEFEAT_TEST)
     require(restored_text == expected_base,
             "원본 Galaxy 및 허용된 UI 정리 변경 일치")
     if void:
@@ -627,7 +635,12 @@ def check(pkg, base, reference, audit):
     fixed_convert = version_tuple >= (0, 1, 26)  # 0.1.26: 감염 교체만 같은 자리 배치 무시 (감염 풀림 버그 수정)
     if fixed_convert:
         convert = module[module.index("bool IH_Convert("):module.index("bool IH_CheckWorker(")]
-        require(module.count("c_unitCreateIgnorePlacement") == 1 and "c_unitCreateIgnorePlacement" in convert
+        placement_module = module
+        if check_revival:
+            from build_v0305 import revival_block
+
+            placement_module = module.replace(revival_block(1), "", 1)
+        require(placement_module.count("c_unitCreateIgnorePlacement") == 1 and "c_unitCreateIgnorePlacement" in convert
                 and "UnitTypePlacementFromPoint(" in module, "유닛 생성 배치 검사")
         require("c_unitPropLifePercent" in convert and "UnitAddOnChild(" in convert
                 and "UnitTypePlacementTestsFromPoint(" not in convert, "건물 교체 위치·체력·부속 처리")
@@ -698,7 +711,7 @@ def check(pkg, base, reference, audit):
         check_back_in_the_saddle(second, files, original, external, require, spore_bolt, air_targeting, splash)
 
     if three_maps:
-        check_rendezvous(third, files, original, external, require)
+        check_rendezvous(third, files, original, external, require, check_revival)
 
     if check_scv_economy:
         for mission, entries in enumerate(
@@ -710,10 +723,93 @@ def check(pkg, base, reference, audit):
                 check_infested_placement(entries, external, mission, require, check_compound)
             if check_compound:
                 check_compound_economy(entries, external, mission, require)
+            if check_revival:
+                check_hero_revival(entries, external, natives, mission, require)
 
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
     return failures, sorted(set(notes))
+
+
+def check_hero_revival(files, external, natives, mission, require):
+    from build_v0305 import (BURROWED, COCOON, DATA_PATH, DEFEAT_PENDING, DURATION, HERO,
+                             LABELS, LAB_RAT_START, LANGUAGES, LIFE, MODEL, PROTECTION_END,
+                             SADDLE_DEATH, revival_block)
+
+    def verify(condition, message):
+        require(condition, f"zlab{mission:02} 불결한 존재 부활 알 {message}")
+
+    def record(kind, rid):
+        root = parse(files[DATA_PATH + kind + "data.xml"])
+        node = root.find(f'*[@id="{rid}"]')
+        return node if node is not None else ET.Element("Missing")
+
+    script = files["mapscript.galaxy"].decode("utf-8-sig")
+    block = revival_block(mission)
+    verify(script.count(block) == 1, "공통 스크립트 연결")
+    calls = TOKENS.sub(lambda match: "s" if match[0].startswith('"') else " ", block)
+    declarations = signature_map(calls)
+    for call in CALL.finditer(calls):
+        name = call[1]
+        declaration = declarations.get(name)
+        if name in FUNCTION_CONTROL or (declaration and call.start(1) == declaration[1]):
+            continue
+        signature = declaration or natives.get(name) or LIBRARY_SIGNATURES.get(name)
+        verify(signature is not None and signature[0] == arguments(calls, call.end())
+               and (declaration is None or call.start(1) > declaration[1]), f"Galaxy 호출 {name}")
+
+    if mission == 1:
+        verify(script.count(LAB_RAT_START) == 1, "실제 영웅 생성·사망 이벤트")
+    else:
+        verify(script.count("    IH_InitRevival(gv_kerrigan);") == 1, "실제 영웅 초기화")
+    if mission == 2:
+        verify(script.count(PROTECTION_END + "    IH_saddleFinalCombat = true;") == 1
+               and script.count(SADDLE_DEATH + "    TriggerEnable(TriggerGetCurrent(), false);") == 1
+               and 'TriggerAddEventUnitDied(gt_DefeatKerriganDead, UnitRefFromVariable("gv_kerrigan"));' in script
+               and "TriggerExecute(gt_ObjectiveKerriganMustSurviveFailed, true, false);" in script,
+               "원본 보호 해제·사망 패배·최종 전투 부활")
+    else:
+        verify(script.count(DEFEAT_PENDING) == 1, "부화 중 전멸 패배 유예")
+    if mission == 3:
+        verify("IH_BeginRevival(gv_kerrigan);" in script and "IH_HatchRevival();" in script
+               and "libSwaC_gf_StartKerriganReviveCooldown(" not in script
+               and "libSwaC_gf_ReviveHeroInstantly(" not in script,
+               "원본 부활 이벤트와 증원 연출 연결")
+
+    unit = record("unit", COCOON)
+    verify(unit.tag == "CUnit" and all(unit.find(path) is not None for path in (
+        './Race[@value="Zerg"]', f'./LifeStart[@value="{LIFE}"]', f'./LifeMax[@value="{LIFE}"]',
+        './FlagArray[@index="Invulnerable"][@value="1"]', f'./BehaviorArray[@Link="{COCOON}"]',
+    )) and not unit.findall("CostResource"), "유닛 정의·생명력·비용")
+    timer = record("behavior", COCOON)
+    verify(timer.find(f'./Duration[@value="{DURATION}"]') is not None
+           and timer.find('./DisplayDuration[@index="Self"][@value="1"]') is not None
+           and f"IH_REVIVAL_SECONDS = {DURATION};" in script, "부화 시간 표시")
+    actor = record("actor", COCOON)
+    verify(actor.get("unitName") == COCOON and actor.find(f'./Model[@value="{MODEL}"]') is not None
+           and actor.find(f'./DeathArray[@ModelLink="{MODEL}Death"]') is not None
+           and actor.find("HeroIcon") is not None, "고치 외형·영웅 아이콘")
+    for link, asset in ((MODEL, "KerriganSwarmEgg"), (MODEL + "Death", "KerriganSwarmEggDeath")):
+        expected = rf"Assets\Units\Zerg\{asset}\{asset}.m3"
+        paths = [node.get("value") for model in external["model"].get(link, []) for node in model.findall("Model")]
+        verify(bool(paths) and paths[-1].lower() == expected.lower(), f"군심 모델 경로 {link}")
+        verify(not any(name.lower().endswith("/" + asset.lower() + ".m3") for name in files),
+               f"군심 모델 참조 {link}")
+
+    for kind in (HERO, BURROWED):
+        hero = record("unit", kind)
+        verify(all(hero.find(path) is not None for path in (
+            './DeathTime[@value="-1"]', './FlagArray[@index="PreventDestroy"][@value="1"]',
+            './LifeArmor[@value="3"]', './EnergyStart[@value="300"]', './EnergyRegenRate[@value="1.5"]',
+        )), f"부활 대상·방어력·에너지 {kind}")
+    hero_actor = record("actor", HERO)
+    verify(hero_actor.find(f'./On[@Terms="UnitRevive.{BURROWED}"][@Send="Create"]') is not None
+           and hero_actor.find('./Model[@value="Infestor_CollectionSkin_Primal"]') is not None,
+           "잠복형 액터와 스킨")
+    for locale in LANGUAGES:
+        entries = lines(files.get(f"{locale}.sc2data/localizeddata/gamestrings.txt", b""))
+        verify(all(entries.get(key) == (f"{ko} /// {en}" if locale == "kokr" else en)
+                   for key, (ko, en) in LABELS.items()), f"{locale} 상태 문자열")
 
 
 def check_worker_economy(files, external, mission, require):
@@ -1313,7 +1409,7 @@ def check_back_in_the_saddle(files, first, baseline, external, require, spore_bo
         check_spore_bolt(files, "", local, external, resolves_model, verify, air_targeting, splash)
 
 
-def check_rendezvous(files, first, baseline, external, require):
+def check_rendezvous(files, first, baseline, external, require, revival=False):
     from build_v0123 import DEPENDENCIES
     from build_v0160 import DATA_PATH, HERO, HERO_NAME, catalog_delta
     from build_v0301 import (ADDON, BARRACKS, BAY_RESEARCH, BUILD, BUILDINGS, CC,
@@ -1344,9 +1440,14 @@ def check_rendezvous(files, first, baseline, external, require):
             if (node.get("UnitType"), node.get("Player")) == ("SISCV", "1")} == set(WORKERS)
            and len(objects.findall('./ObjectUnit[@Player="1"][@UnitType="Drone"]')) == 4, "혼합 일꾼 4+4")
     script = files["mapscript.galaxy"].decode("utf-8-sig")
+    legacy_script = script
+    if revival:
+        from build_v0305 import revival_block
+
+        legacy_script = script.replace(revival_block(3), "", 1)
     verify(script.count(f'UnitCreate(1, "{HERO}", 0, gv_pLAYER_01_USER') == 2
            and script.count("libSwaC_gf_RegisterCampaignKerrigan(") == 1
-           and not re.search(r'KerriganGhostLab|"KerriganWalk"|"Hatchery"|MindBolt|PsionicLift|CampaignAwardAchievement', script),
+           and not re.search(r'KerriganGhostLab|"KerriganWalk"|"Hatchery"|MindBolt|PsionicLift|CampaignAwardAchievement', legacy_script),
            "영웅 생성·원본 연출·튜토리얼 전환")
     for link in (
         'TriggerAddEventUnitBehaviorChange(TriggerCreate("IH_Convert"), null, "IH_Infesting"',

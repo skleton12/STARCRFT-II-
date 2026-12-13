@@ -1,0 +1,112 @@
+// The hero handle survives death, so map references and morph state survive hatching.
+const fixed IH_REVIVAL_SECONDS = 60.0;
+unit IH_revivalHero;
+unit IH_revivalCocoon;
+timer IH_revivalTimer;
+point IH_hatchPoint;
+bool IH_revivalPending;
+
+point IH_CocoonSite(int owner, point death) {
+    region playable = RegionPlayableMap();
+    unitgroup bases = UnitGroup("IH_InfestedCC", owner, playable, null, 0);
+    int i;
+    unit base;
+    point site;
+    point best = null;
+    fixed distance;
+    fixed bestDistance = 0.0;
+    UnitGroupAddUnitGroup(bases, UnitGroup("Hatchery", owner, playable, null, 0));
+    UnitGroupAddUnitGroup(bases, UnitGroup("Lair", owner, playable, null, 0));
+    UnitGroupAddUnitGroup(bases, UnitGroup("Hive", owner, playable, null, 0));
+    i = UnitGroupCount(bases, c_unitCountAll);
+    while (i > 0) {
+        base = UnitGroupUnit(bases, i);
+        i -= 1;
+        if (!UnitIsAlive(base) || UnitTestState(base, c_unitStateUnderConstruction)
+            || UnitTestState(base, c_unitStateHidden)) {
+            continue;
+        }
+        distance = DistanceBetweenPoints(UnitGetPosition(base), death);
+        if (best == null || distance < bestDistance) {
+            site = UnitTypePlacementFromPoint("IH_RevivalCocoon", owner, UnitGetPosition(base), 8.0);
+            if (site != null && RegionContainsPoint(playable, site)) {
+                best = site;
+                bestDistance = distance;
+            }
+        }
+    }
+    site = best;
+    if (site == null) {
+        site = UnitTypePlacementFromPoint("IH_RevivalCocoon", owner, death, 8.0);
+    }
+    if (site == null || !RegionContainsPoint(RegionPlayableMap(), site)) {
+        site = death;
+    }
+    return site;
+}
+
+bool IH_BeginRevival(unit hero) {
+    int owner;
+    string kind;
+    if (hero == null || hero != IH_revivalHero || gv_gameOver) {
+        return false;
+    }
+    kind = UnitGetType(hero);
+    if (kind != "IH_DefiledOne" && kind != "IH_DefiledOneBurrowed") {
+        return false;
+    }
+    if (IH_revivalPending) {
+        return true;
+    }
+    IH_revivalPending = true;
+    owner = UnitGetOwner(hero);
+    IH_hatchPoint = IH_CocoonSite(owner, UnitGetPosition(hero));
+    IH_revivalCocoon = UnitGroupUnit(UnitCreate(1, "IH_RevivalCocoon",
+        c_unitCreateIgnorePlacement, owner, IH_hatchPoint, UnitGetFacing(hero)), 1);
+    if (IH_revivalCocoon != null) {
+        libSwaC_gf_SetHeroPanelUnit(1, IH_revivalCocoon);
+    }
+    TimerStart(IH_revivalTimer, IH_REVIVAL_SECONDS, false, c_timeGame);
+    return true;
+}
+
+void IH_HatchRevival() {
+    int owner;
+    point site;
+    if (!IH_revivalPending || gv_gameOver) {
+        return;
+    }
+    owner = UnitGetOwner(IH_revivalHero);
+    if (IH_revivalCocoon != null) {
+        UnitKill(IH_revivalCocoon);
+        IH_revivalCocoon = null;
+    }
+    site = UnitTypePlacementFromPoint(UnitGetType(IH_revivalHero), owner, IH_hatchPoint, 6.0);
+    if (site == null || !RegionContainsPoint(RegionPlayableMap(), site)) {
+        site = IH_hatchPoint;
+    }
+    UnitSetPosition(IH_revivalHero, site, false);
+    UnitRevive(IH_revivalHero);
+    UnitSetPosition(IH_revivalHero, site, false);
+    UnitSetPropertyFixed(IH_revivalHero, c_unitPropLifePercent, 100.0);
+    UnitSetPropertyFixed(IH_revivalHero, c_unitPropEnergyPercent, 100.0);
+    libSwaC_gf_SetHeroPanelUnit(1, IH_revivalHero);
+    IH_revivalPending = false;
+}
+
+bool IH_RevivalReady(bool testConds, bool runActions) {
+    if (runActions && IH_revivalPending && !gv_gameOver) {
+        if (gv_inCinematic) {
+            TimerStart(IH_revivalTimer, 0.25, false, c_timeGame);
+        } else {
+            IH_HatchRevival();
+        }
+    }
+    return true;
+}
+
+void IH_InitRevival(unit hero) {
+    IH_revivalHero = hero;
+    IH_revivalTimer = TimerCreate();
+    TriggerAddEventTimer(TriggerCreate("IH_RevivalReady"), IH_revivalTimer);
+}
