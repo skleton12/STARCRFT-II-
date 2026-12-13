@@ -157,9 +157,10 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    two_maps = version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3))
+    two_maps = version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3), (0, 2, 4))
     spore_bolt = version_tuple >= (0, 2, 2) and two_maps
-    air_targeting = version_tuple == (0, 2, 3)
+    air_targeting = two_maps and version_tuple >= (0, 2, 3)
+    splash = version_tuple == (0, 2, 4)
     require(two_maps or (0, 1, 22) <= version_tuple <= (0, 1, 55) and len(version_tuple) == 3
             and version_tuple[:2] == (0, 1), "metadata 버전")
     void = version_tuple >= (0, 1, 23)
@@ -671,9 +672,9 @@ def check(pkg, base, reference, audit):
         check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require)
 
     if spore_bolt:
-        check_spore_bolt(files, MAP, local, external, resolves_model, require, air_targeting)
+        check_spore_bolt(files, MAP, local, external, resolves_model, require, air_targeting, splash)
     if two_maps:
-        check_back_in_the_saddle(second, files, original, external, require, spore_bolt, air_targeting)
+        check_back_in_the_saddle(second, files, original, external, require, spore_bolt, air_targeting, splash)
 
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
@@ -933,7 +934,7 @@ def check_infection_paths(local, external, resolves_model, void):
             yield f"포자 사망 생성 1기 및 시전자 소유권 확인 실패 {suffix}"
 
 
-def check_back_in_the_saddle(files, first, baseline, external, require, spore_bolt=False, air_targeting=False):
+def check_back_in_the_saddle(files, first, baseline, external, require, spore_bolt=False, air_targeting=False, splash=False):
     from build_v0123 import DEPENDENCIES
     from build_v0160 import (DATA_PATH, DEBRIS_DAMAGE, HERO, BURROWED, HERO_NAME, HERO_MODEL, MAGAZINE,
                              REMOVED_TRIGGERS, SUMMON, TERRAN_SLOT, ZERG_SLOT, catalog_delta)
@@ -1061,10 +1062,10 @@ def check_back_in_the_saddle(files, first, baseline, external, require, spore_bo
                  for info in ability.findall("InfoArray") if info.get("Unit")}
     check_construction_models(buildable, catalogs["actor"], catalogs["model"], report)
     if spore_bolt:
-        check_spore_bolt(files, "", local, external, resolves_model, verify, air_targeting)
+        check_spore_bolt(files, "", local, external, resolves_model, verify, air_targeting, splash)
 
 
-def check_spore_bolt(files, prefix, local, external, resolves_model, require, air_targeting):
+def check_spore_bolt(files, prefix, local, external, resolves_model, require, air_targeting, splash):
     from build_v0202 import (ATTACK_ICON, BOLT, BURROWED, EFFECTS, ENERGY_REGEN, HERO,
                             IMPACT_MODEL, LAUNCH_MODEL, MARK, MISSILE, MISSILE_ACTOR,
                             TEXT, WEAPON_ICON)
@@ -1082,18 +1083,19 @@ def check_spore_bolt(files, prefix, local, external, resolves_model, require, ai
             and not has("unit", BURROWED, 'AbilArray[@Link="attack"]'), "지상형 전용 포자 탄과 공격 명령")
     target_filters = "Ground,Visible;Missile,Stasis,Dead,Hidden,Invulnerable"
     target_validator = BOLT + "GroundTarget"
+    upgrade_amount = "1"
     if air_targeting:
         from build_v0203 import DURATION, IMPACT_ATTACH, SPAWN_SUFFIXES, TARGET_FILTERS, TEXT, TIMED_LIFE
 
         target_filters = TARGET_FILTERS
         target_validator = BOLT + "Target"
         life = local["behavior"].get(TIMED_LIFE)
-        require(life is not None and life.get("parent") == "InfestedTerranTimedLife"
+        require(splash or (life is not None and life.get("parent") == "InfestedTerranTimedLife"
                 and has("behavior", TIMED_LIFE, f'Duration[@value="{DURATION}"]',
                         'DurationRandomMax[@value="0"]')
                 and any(parent.find('DisplayDuration[@index="Self"][@value="1"]') is not None
                         and parent.find('ExpireEffect[@value="TimedLifeFate"]') is not None
-                        for parent in external["behavior"].get("InfestedTerranTimedLife", ())),
+                        for parent in external["behavior"].get("InfestedTerranTimedLife", ()))),
                 "포자 생성 해병 90초·타이머 바·시간 만료")
         require(has("effect", "IH_SporeSpawnMarine", 'SpawnEffect[@value="IH_SporeSpawnMarineLife"]')
                 and has("effect", "IH_SporeSpawnMarineLife", f'Behavior[@value="{TIMED_LIFE}"]')
@@ -1107,6 +1109,30 @@ def check_spore_bolt(files, prefix, local, external, resolves_model, require, ai
                     f"포자 사망 지점과 인근 지상 배치 {suffix}")
         require(has("actor", BOLT + "Attack", f'ImpactAttachQuery[@Methods="{IMPACT_ATTACH}"]'),
                 "포자 탄 공중 피격 부착점")
+
+    if splash:
+        from build_v0204 import (BOLT_VALIDATORS, EFFECTS as SPLASH_EFFECTS, IMPACT_MODEL,
+                                IMPACT_PATH, IMPACT_SCALE, IMPACT_SOURCE_MODEL, LIFE,
+                                TARGET_FILTERS, TEMP, TEXT, UPGRADE)
+
+        target_filters = TARGET_FILTERS
+        upgrade_amount = UPGRADE
+        check_spore_marine_life(local, external, require, LIFE, TIMED_LIFE)
+        for expected in ET.fromstring(f"<Catalog>{BOLT_VALIDATORS}</Catalog>"):
+            actual = local["validator"].get(expected.get("id"))
+            require(actual is not None and record_shape(actual) == record_shape(expected),
+                    f"포자 탄 임시 표식 검증기 {expected.get('id')}")
+        require(has("behavior", TEMP, 'MaxStackCount[@value="1"]', 'Duration[@value="0.0625"]'),
+                "포자 탄 임시 표식 정리")
+        blast = local["model"].get(IMPACT_MODEL)
+        require(blast is not None and blast.get("parent") == IMPACT_SOURCE_MODEL
+                and has("model", IMPACT_MODEL, f'ScaleMin[@value="{IMPACT_SCALE}"]',
+                        f'ScaleMax[@value="{IMPACT_SCALE}"]')
+                and any(node.find(f'Model[@value="{IMPACT_PATH}"]') is not None
+                        for node in external["model"].get(IMPACT_SOURCE_MODEL, ())),
+                "포자 탄 범위 폭발 원작 모델 경로")
+        launch = next(iter(ET.fromstring(f"<Catalog>{EFFECTS}</Catalog>")))
+        EFFECTS = ET.tostring(launch, encoding="unicode") + SPLASH_EFFECTS
 
     require(has("weapon", BOLT, f'Icon[@value="{WEAPON_ICON}"]', f'TargetFilters[@value="{target_filters}"]',
                 f'DisplayEffect[@value="{BOLT}Damage"]', f'Effect[@value="{BOLT}Launch"]',
@@ -1125,8 +1151,8 @@ def check_spore_bolt(files, prefix, local, external, resolves_model, require, ai
     filters = search.find("SearchFilters") if search is not None else None
     require(filters is not None
             and has("validator", BOLT + "Infectable", f'Filters[@value="{filters.get("value")}"]')
-            and has("validator", BOLT + "HasMark", f'Behavior[@value="{MARK}"]',
-                    'Compare[@value="GT"]', 'Value[@value="0"]')
+            and (splash or has("validator", BOLT + "HasMark", f'Behavior[@value="{MARK}"]',
+                               'Compare[@value="GT"]', 'Value[@value="0"]'))
             and has("effect", "IH_ApplySporeMark", f'Behavior[@value="{MARK}"]')
             and has("behavior", MARK, 'MaxStackCount[@value="1"]',
                     'Modification/DeathResponse[@Effect="IH_SporeDeath"]'),
@@ -1141,9 +1167,10 @@ def check_spore_bolt(files, prefix, local, external, resolves_model, require, ai
             and all(resolves_model(model) for model in (MISSILE, LAUNCH_MODEL, IMPACT_MODEL)),
             "포자 탄 투사체·발사·피격 모델 경로")
     for level in (1, 2, 3):
-        require(has("upgrade", f"ZergMissileWeaponsLevel{level}",
-                    f'EffectArray[@Reference="Effect,{BOLT}Damage,Amount"][@Value="1"]',
-                    f'EffectArray[@Reference="Weapon,{BOLT},Level"][@Value="1"]'),
+        upgrade = local["upgrade"].get(f"ZergMissileWeaponsLevel{level}", ET.Element("CUpgrade"))
+        require([step.get("Value") for step in upgrade.findall(
+                    f'EffectArray[@Reference="Effect,{BOLT}Damage,Amount"]')] == [upgrade_amount]
+                and upgrade.find(f'EffectArray[@Reference="Weapon,{BOLT},Level"][@Value="1"]') is not None,
                 f"저그 미사일 공격 {level}단계 연동")
     for lang in ("kokr", *LOCALES):
         root = f"{prefix}{lang}.sc2data/localizeddata/"
@@ -1153,6 +1180,62 @@ def check_spore_bolt(files, prefix, local, external, resolves_model, require, ai
                     for key, (ko, en) in TEXT.items()) and hotkeys.get(f"Button/Hotkey/{BOLT}") == "A",
                 f"{lang} 포자 탄 이름·툴팁·공격 단축키")
 
+
+
+def check_spore_marine_life(local, external, require, life_xml, life_id):
+    marine = "InfestedTerranCampaign"
+    spawn_id = "IH_SporeSpawnMarine"
+    apply_id = spawn_id + "Life"
+    effect = local["effect"]
+    spawn = effect.get(spawn_id, ET.Element("Missing"))
+    apply_life = effect.get(apply_id)
+    life = local["behavior"].get(life_id)
+    require(life is not None and record_shape(life) == record_shape(ET.fromstring(life_xml)),
+            "포자 생성 해병 독립 타이머 90초 하나")
+    require(spawn.tag == "CEffectCreateUnit"
+            and [unit.get("value") for unit in spawn.findall("SpawnUnit")] == [marine]
+            and [link.get("value") for link in spawn.findall("SpawnEffect")] == [apply_id]
+            and not spawn.get("parent")
+            and apply_life is not None and record_shape(apply_life) == record_shape(ET.fromstring(
+                f'<CEffectApplyBehavior id="{apply_id}"><Behavior value="{life_id}"/>'
+                '<WhichUnit Value="Target"/></CEffectApplyBehavior>')),
+            "포자 생성 해병에 원작 30초 없이 단일 행동 적용")
+    # Inspect both ground and burrowed unit layers. Neither may carry a timer
+    # before the creation effect runs, since paid training uses the same unit.
+    for rid in (marine, marine + "Burrowed"):
+        pending = [rid]
+        visited = set()
+        while pending:
+            unit_id = pending.pop()
+            if unit_id in visited:
+                continue
+            visited.add(unit_id)
+            layers = [*external["unit"].get(unit_id, ())]
+            if unit_id in local["unit"]:
+                layers.append(local["unit"][unit_id])
+            for layer in layers:
+                if parent := layer.get("parent"):
+                    pending.append(parent)
+                for link in layer.findall("BehaviorArray"):
+                    if link.get("removed") == "1":
+                        continue
+                    behavior = link.get("Link")
+                    seen = set()
+                    while behavior and behavior not in seen:
+                        seen.add(behavior)
+                        buffs = [*external["behavior"].get(behavior, ())]
+                        if behavior in local["behavior"]:
+                            buffs.append(local["behavior"][behavior])
+                        require(all(buff.find('ExpireEffect[@value="TimedLifeFate"]') is None
+                                    and buff.find('DisplayDuration[@value="1"]') is None for buff in buffs),
+                                f"유료·포자 해병에 추가 시간 제한 {rid}/{behavior}")
+                        behavior = next((buff.get("parent") for buff in reversed(buffs)
+                                         if buff.get("parent")), None)
+    require(all(local["abil"].get(ability, ET.Element("Missing")).find(
+                    f'InfoArray[@index="{slot}"]/Unit[@value="{marine}"]') is not None
+                for ability, slot in (("IH_InfestedBarracksTrain", "Train2"),
+                                      ("IH_InfestedFactoryTrain", "Train1"))),
+            "병영·군수공장 유료 해병 생산")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
