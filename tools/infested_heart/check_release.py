@@ -157,8 +157,9 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    two_maps = version_tuple in ((0, 2, 1), (0, 2, 2))
-    spore_bolt = version_tuple == (0, 2, 2)
+    two_maps = version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3))
+    spore_bolt = version_tuple >= (0, 2, 2) and two_maps
+    air_targeting = version_tuple == (0, 2, 3)
     require(two_maps or (0, 1, 22) <= version_tuple <= (0, 1, 55) and len(version_tuple) == 3
             and version_tuple[:2] == (0, 1), "metadata 버전")
     void = version_tuple >= (0, 1, 23)
@@ -670,9 +671,9 @@ def check(pkg, base, reference, audit):
         check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require)
 
     if spore_bolt:
-        check_spore_bolt(files, MAP, local, external, resolves_model, require)
+        check_spore_bolt(files, MAP, local, external, resolves_model, require, air_targeting)
     if two_maps:
-        check_back_in_the_saddle(second, files, original, external, require, spore_bolt)
+        check_back_in_the_saddle(second, files, original, external, require, spore_bolt, air_targeting)
 
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
@@ -932,7 +933,7 @@ def check_infection_paths(local, external, resolves_model, void):
             yield f"포자 사망 생성 1기 및 시전자 소유권 확인 실패 {suffix}"
 
 
-def check_back_in_the_saddle(files, first, baseline, external, require, spore_bolt=False):
+def check_back_in_the_saddle(files, first, baseline, external, require, spore_bolt=False, air_targeting=False):
     from build_v0123 import DEPENDENCIES
     from build_v0160 import (DATA_PATH, DEBRIS_DAMAGE, HERO, BURROWED, HERO_NAME, HERO_MODEL, MAGAZINE,
                              REMOVED_TRIGGERS, SUMMON, TERRAN_SLOT, ZERG_SLOT, catalog_delta)
@@ -1060,10 +1061,10 @@ def check_back_in_the_saddle(files, first, baseline, external, require, spore_bo
                  for info in ability.findall("InfoArray") if info.get("Unit")}
     check_construction_models(buildable, catalogs["actor"], catalogs["model"], report)
     if spore_bolt:
-        check_spore_bolt(files, "", local, external, resolves_model, verify)
+        check_spore_bolt(files, "", local, external, resolves_model, verify, air_targeting)
 
 
-def check_spore_bolt(files, prefix, local, external, resolves_model, require):
+def check_spore_bolt(files, prefix, local, external, resolves_model, require, air_targeting):
     from build_v0202 import (ATTACK_ICON, BOLT, BURROWED, EFFECTS, ENERGY_REGEN, HERO,
                             IMPACT_MODEL, LAUNCH_MODEL, MARK, MISSILE, MISSILE_ACTOR,
                             TEXT, WEAPON_ICON)
@@ -1079,14 +1080,44 @@ def check_spore_bolt(files, prefix, local, external, resolves_model, require):
             and all(unit.find(f'WeaponArray[@Link="{BOLT}"]') is None
                     for rid, unit in local["unit"].items() if rid != HERO)
             and not has("unit", BURROWED, 'AbilArray[@Link="attack"]'), "지상형 전용 포자 탄과 공격 명령")
-    ground = "Ground,Visible;Missile,Stasis,Dead,Hidden,Invulnerable"
-    require(has("weapon", BOLT, f'Icon[@value="{WEAPON_ICON}"]', f'TargetFilters[@value="{ground}"]',
+    target_filters = "Ground,Visible;Missile,Stasis,Dead,Hidden,Invulnerable"
+    target_validator = BOLT + "GroundTarget"
+    if air_targeting:
+        from build_v0203 import DURATION, IMPACT_ATTACH, SPAWN_SUFFIXES, TARGET_FILTERS, TEXT, TIMED_LIFE
+
+        target_filters = TARGET_FILTERS
+        target_validator = BOLT + "Target"
+        life = local["behavior"].get(TIMED_LIFE)
+        require(life is not None and life.get("parent") == "InfestedTerranTimedLife"
+                and has("behavior", TIMED_LIFE, f'Duration[@value="{DURATION}"]',
+                        'DurationRandomMax[@value="0"]')
+                and any(parent.find('DisplayDuration[@index="Self"][@value="1"]') is not None
+                        and parent.find('ExpireEffect[@value="TimedLifeFate"]') is not None
+                        for parent in external["behavior"].get("InfestedTerranTimedLife", ())),
+                "포자 생성 해병 90초·타이머 바·시간 만료")
+        require(has("effect", "IH_SporeSpawnMarine", 'SpawnEffect[@value="IH_SporeSpawnMarineLife"]')
+                and has("effect", "IH_SporeSpawnMarineLife", f'Behavior[@value="{TIMED_LIFE}"]')
+                and all(unit.find(f'BehaviorArray[@Link="{TIMED_LIFE}"]') is None
+                        for unit in local["unit"].values()), "포자 생성 경로에만 시간 제한")
+        for suffix in SPAWN_SUFFIXES:
+            require(has("effect", "IH_SporeSpawn" + suffix,
+                        'WhichLocation[@Effect="IH_ApplySporeMark"][@Value="TargetPoint"]',
+                        'CreateFlags[@index="Placement"][@value="1"]',
+                        'CreateFlags[@index="PlacementIgnoreCliffTest"][@value="1"]'),
+                    f"포자 사망 지점과 인근 지상 배치 {suffix}")
+        require(has("actor", BOLT + "Attack", f'ImpactAttachQuery[@Methods="{IMPACT_ATTACH}"]'),
+                "포자 탄 공중 피격 부착점")
+
+    require(has("weapon", BOLT, f'Icon[@value="{WEAPON_ICON}"]', f'TargetFilters[@value="{target_filters}"]',
                 f'DisplayEffect[@value="{BOLT}Damage"]', f'Effect[@value="{BOLT}Launch"]',
                 'Range[@value="6"]', 'Period[@value="1.5"]')
-            and has("validator", BOLT + "GroundTarget", f'Filters[@value="{ground}"]')
-            and has("button", BOLT, f'Icon[@value="{ATTACK_ICON}"]'), "포자 탄 수치·지상 대상·아이콘")
+            and has("validator", target_validator, f'Filters[@value="{target_filters}"]')
+            and has("button", BOLT, f'Icon[@value="{ATTACK_ICON}"]'), "포자 탄 수치·대상 필터·아이콘")
     for expected in ET.fromstring(f"<Catalog>{EFFECTS}</Catalog>"):
         rid = expected.get("id")
+        if air_targeting and rid == BOLT + "Launch":
+            expected.find("ValidatorArray").set("value", target_validator)
+            ET.SubElement(expected, "ImpactLocation", Value="TargetUnit")
         actual = local["effect"].get(rid)
         require(actual is not None and record_shape(actual) == record_shape(expected),
                 f"포자 탄 피해·표식·생성 확률 효과 {rid}")
