@@ -95,12 +95,13 @@ try:
     from build_v0128 import PORT as LIBERTY_PORT
     from build_v0135 import PORT as LIBERTY_PORT_0135
     LIBERTY_PORT = tuple(LIBERTY_PORT) + tuple(LIBERTY_PORT_0135)
+    LIBERTY_PORT += ("SCV_Stukov_Coop", "SCV_Stukov_Coop_Death", "InfestedGenericUnit_Portrait_Stukov")  # 0.1.42 협동전 모델 레코드 이식
 except ImportError:
     LIBERTY_PORT = ()
 
 
 def original_script(text):
-    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41)\.|const int IH_RESOURCES_PER_SECOND)", text)
+    opening = re.search(r"(?m)^(?:// 감염된 심장 0\.1\.(?:21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42)\.|const int IH_RESOURCES_PER_SECOND)", text)
     if not opening:
         return text, ""
     end = text.index("bool gt_Initialization_Func", opening.start())
@@ -148,11 +149,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -198,7 +199,7 @@ def check(pkg, base, reference, audit):
         require(dependency not in doc and doc == expected, "공허·군심 documentinfo 의존성 (StarCoop 없음)")
         require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES[1:]),
                 "documentinfo 의존성 순서")
-        stukov = re.compile(rb'"(SI[A-Z]\w*|\w*Stukov\w*|\w*_COOP\w*)"')
+        stukov = re.compile(rb'"(SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')  # 0.1.42: 감염된 SCV 외형 레코드만 허용
         left = sorted({n for n, d in files.items() if n.startswith(DATA) or n == MAP + "mapscript.galaxy"
                        if stukov.search(d)})
         require(not left, "스투코프 참조 0개: " + ", ".join(left))
