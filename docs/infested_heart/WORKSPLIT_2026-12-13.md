@@ -20,7 +20,7 @@
 
 ## Codex 몫 (지금 바로 할 수 있는 것)
 
-1. **배포 전 검사 도구** `tools/infested_heart/check_release.py` — 이전 브랜치의 같은 파일을 참고해 새로 정리. ZIP 이름 `InfestedHeart_HotS_CCM.zip`, 맵 `ZLab01.SC2Map`. 항목: 0.x 버전, `한국어 /// English`·11개 언어, 모델 경로, 정의되지 않은 부모, 대상 없는 Create/ModelSwap, 사령관 레벨 ID, 효과·행동이 부르는 ID가 맵 또는 군심 층에 정의돼 있는지, 영웅 액터 부모가 실제 유닛 액터가 아닌지, `AchievementsDisable(1)`.
+1. **배포 전 검사 도구 보강** `tools/infested_heart/check_release.py` — Claude가 0.1.1용 기본판(버전·번역·업적·선언 순서·IH_ 참조 ID·액터 부모)을 올렸다. 이전 브랜치의 같은 파일을 참고해 아래 항목을 더한다. ZIP 이름 `InfestedHeart_HotS_CCM.zip`, 맵 `zlab01.SC2Map`. 항목: 0.x 버전, `한국어 /// English`·11개 언어, 모델 경로, 정의되지 않은 부모, 대상 없는 Create/ModelSwap, 사령관 레벨 ID, 효과·행동이 부르는 ID가 맵 또는 군심 층에 정의돼 있는지, 영웅 액터 부모가 실제 유닛 액터가 아닌지, `AchievementsDisable(1)`.
 2. **0.1.1 검토** — Claude가 올린 `tools/infested_heart/build_v011.py`와 ZIP을 읽고 데이터 연결 오류를 찾아 `docs/infested_heart/review_v011.md`에 적는다. 고칠 것은 Claude에게 넘기거나 0.1.1 다음 번호로 직접 고친다.
 3. **0.1.2 사전 조사** — `docs/infested_heart/research_v012.md`:
    - StarCoop 의존성 없이 스투코프 감염된 사령부(`SICommandCenter`, 모델 `CommandCenter_Stukov_COOP`)·감염된 SCV(`SISCV`, `SCV_Stukov_Coop`) 외형을 띄울 수 있는가 (모델 파일을 맵에 넣을 수 있는가). 안 되면 의존성 + 메뉴바 수정(이전 0.1.45 `test_menu_A/B` 중 사용자 시험 결과)을 쓸지.
