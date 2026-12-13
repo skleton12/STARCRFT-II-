@@ -24,8 +24,12 @@ import xml.etree.ElementTree as ET
 ZIP_NAME = 'InfestedHeart_HotS_CCM.zip'
 MAPS = ['zlab01.SC2Map']
 LOCALES = ['enus', 'dede', 'eses', 'esmx', 'frfr', 'itit', 'plpl', 'ptbr', 'ruru', 'zhcn', 'zhtw']
-LAYERS = ['mods/core.sc2mod', 'mods/liberty.sc2mod', 'mods/swarm.sc2mod', 'campaigns/liberty.sc2campaign',
+# 실험실 쥐(SwarmStory 의존성)가 실제로 불러오는 층. 자날 캠페인은 불러오지 않는다 (옛 0.1.28·이번 0.1.7 오류 구 원인).
+LAYERS = ['mods/core.sc2mod', 'mods/liberty.sc2mod', 'mods/swarm.sc2mod',
           'campaigns/swarm.sc2campaign', 'campaigns/swarmstory.sc2campaign']
+# documentinfo 의존성에 있을 때만 더하는 층
+DEP_LAYERS = {'Liberty.SC2Campaign': ['campaigns/liberty.sc2campaign'],
+              'StarCoop': ['mods/void.sc2mod', 'mods/voidmulti.sc2mod', 'mods/starcoop/starcoop.sc2mod']}
 HANGUL = re.compile('[가-힣]')
 # 필드 → 카탈로그 (참조 검사용)
 FIELD_CAT = {
@@ -92,7 +96,7 @@ def main():
         fail('campaign 값이 HotS가 아님')
     for m in MAPS:
         docinfo = z.read(f'{m}/documentinfo').decode('utf-8', 'replace')
-        extra = ['mods/starcoop/starcoop.sc2mod'] if 'StarCoop' in docinfo else []
+        extra = [L for key, ls in DEP_LAYERS.items() if key in docinfo for L in ls]
         base_ids = layer_ids(mirror, extra) if mirror else None
         gd = f'{m}/base.sc2data/gamedata/'
         cats = {}
@@ -180,6 +184,21 @@ def main():
             for u in re.findall(r'UnitCreate\(1, "([^"]+)"', s):
                 if u not in have['Unit']:
                     fail(f'{m}: 스크립트 생성 유닛 {u} 정의 없음')
+            # 만들거나 생산하는 유닛의 모델이 불러오는 층·맵에 있는지 (오류 구 방지, 2026-12-13)
+            made = set(re.findall(r'UnitCreate\(1, "([^"]+)"', s)) | set(re.findall(r'gf_IH_Spawn\("([^"]+)"', s))
+            made |= set(re.findall(r'CreateUnitsWithDefaultFacing\(\d+, "([^"]+)", 0, gv_pLAYER', s))
+            for rec in re.finditer(r'<CAbil(?:Train|Build) [^>]*?id="(IH_[^"]+|TerranBuild)"[^>]*>.*?</CAbil\w+>', cats.get('abildata', ''), re.S):
+                made |= set(re.findall(r'<Unit value="([^"]+)"', rec.group(0))) | set(re.findall(r'\bUnit="([^"]+)"', rec.group(0)))
+            actor_txt = [cats.get('actordata', '')] + [open(os.path.join(mirror, L, 'base.sc2data', 'GameData', 'ActorData.xml'), encoding='utf-8', errors='replace').read()
+                                                       for L in list(LAYERS) + extra if os.path.exists(os.path.join(mirror, L, 'base.sc2data', 'GameData', 'ActorData.xml'))]
+            for u in sorted(x for x in made if x):
+                models = []
+                for at in actor_txt:
+                    for a in re.finditer(r'<CActorUnit [^>]*?id="%s"[^>]*?(?:/>|>.*?</CActorUnit>)' % re.escape(u), at, re.S):
+                        models += re.findall(r'<Model value="([^"]+)"', a.group(0))
+                model = models[-1] if models else u
+                if model not in have['Model']:
+                    fail(f'{m}: 유닛 {u}의 모델 {model}이 불러오는 층·맵에 없음 (오류 구)')
             for a in re.findall(r'AbilityCommand\("([^"]+)"', s):
                 if a not in have['Abil']:
                     fail(f'{m}: 스크립트 능력 {a} 정의 없음')
