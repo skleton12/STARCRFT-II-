@@ -158,6 +158,7 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
+    check_construction_menu = version_tuple >= (0, 3, 6)
     check_revival = version_tuple >= (0, 3, 5)
     check_compound = version_tuple >= (0, 3, 4)
     check_creep_placement = version_tuple >= (0, 3, 3)
@@ -477,6 +478,15 @@ def check(pkg, base, reference, audit):
                     and "gv_startingDrone = worker;" in module and "UnitRemove(drone);" in module
                     and 'UnitRefFromVariable("gv_startingDrone")' in restored_text,
                     "일반·건너뛴 인트로의 기존 첫 일꾼 자리와 선택 이벤트 재사용")
+        if check_construction_menu:
+            from build_v0306 import START_MINERALS, STRUCTURES
+
+            _, _, BUILD_COST, _, BUILD_TIME, *_ = STRUCTURES[0]
+            expected_base = expected_base.replace(
+                "c_playerPropMinerals, c_playerPropOperSetTo, 300);",
+                f"c_playerPropMinerals, c_playerPropOperSetTo, {START_MINERALS});", 1)
+        else:
+            START_MINERALS = 300
         ability = local["abil"].get(BUILD_ABILITY)
         scv = local["unit"].get(WORKER)
         cc = local["unit"].get("IH_InfestedCC")
@@ -495,14 +505,15 @@ def check(pkg, base, reference, audit):
             slots = [(btn.get("Row", "0"), btn.get("Column", "0")) for btn in buttons]
             if version_tuple >= (0, 1, 53):
                 submenu = scv.find('./CardLayouts[@CardId="TBl1"]')
-                require(len(scv.findall("CardLayouts")) == 2
+                require(len(scv.findall("CardLayouts")) == (3 if check_construction_menu else 2)
                         and not scv.find("CardLayouts").get("CardId")
                         and len(slots) == len(set(slots))
                         and scv.find('./CardLayouts/LayoutButtons[@Face="TerranBuild"][@Type="Submenu"]'
                                      '[@SubmenuCardId="TBl1"][@Row="2"][@Column="0"]') in buttons
                         and all(btn.get("AbilCmd") not in {f"{BUILD_ABILITY},Build1", "ZergBuild,Build4"}
                                 for btn in buttons)
-                        and submenu is not None and len(submenu.findall("LayoutButtons")) == (5 if check_compound else 2 if version_tuple >= (0, 1, 54) else 3)
+                        and submenu is not None and len(submenu.findall("LayoutButtons")) == (7 if check_construction_menu else 5 if check_compound
+                                                                            else 2 if version_tuple >= (0, 1, 54) else 3)
                         and submenu.find(f'./LayoutButtons[@Face="{BUILD_ABILITY}"][@Type="AbilCmd"]'
                                          f'[@AbilCmd="{BUILD_ABILITY},Build1"][@Row="0"][@Column="0"]') is not None
                         and submenu.find('./LayoutButtons[@Type="CancelSubmenu"][@Row="2"][@Column="4"]') is not None,
@@ -543,7 +554,7 @@ def check(pkg, base, reference, audit):
                     and cc.find('./PlacementFootprint[@value="Footprint5x5DropOff"]') is not None))
                     and cc.find('./Food[@value="11"]') is not None
                     and scv is not None and scv.find('./Food[@value="-1"]') is not None
-                    and 'c_playerPropMinerals, c_playerPropOperSetTo, 300);' in restored_text,
+                    and f'c_playerPropMinerals, c_playerPropOperSetTo, {START_MINERALS});' in restored_text,
                     "기지 배치 발판, 시작 광물 및 일꾼·기지 보급")
         require(all(lines(files[localized(lang, "gamehotkeys")]).get("Button/Hotkey/" + BUILD_ABILITY)
                     for lang in ("kokr", *LOCALES)), "건설 버튼 단축키")
@@ -722,7 +733,9 @@ def check(pkg, base, reference, audit):
             if check_creep_placement:
                 check_infested_placement(entries, external, mission, require, check_compound)
             if check_compound:
-                check_compound_economy(entries, external, mission, require)
+                check_compound_economy(entries, external, mission, require, check_construction_menu)
+            if check_construction_menu:
+                check_construction_cards(entries, external, mission, require)
             if check_revival:
                 check_hero_revival(entries, external, natives, mission, require)
 
@@ -885,7 +898,7 @@ def check_worker_economy(files, external, mission, require):
         verify(permission in script, f"플레이어 기술 허용 {permission.strip()}")
 
 
-def check_compound_economy(files, external, mission, require):
+def check_compound_economy(files, external, mission, require, updated_menu=False):
     from build_v0304 import (BUILD, BUILDINGS, COMPOUND, DATA_PATH, HATCH, LIMIT,
                              RALLY, RESEARCH, SPAWN, WAVE, permissions)
 
@@ -899,28 +912,29 @@ def check_compound_economy(files, external, mission, require):
     abilities = catalog("abil")
     build = abilities.find(f'CAbilBuild[@id="{BUILD}"]')
     workers = ("SISCV", "IH_TutorialSCV") if mission == 1 else ("SISCV",)
-    for target, source, slot, _, original_slot, *_ in BUILDINGS:
-        command = f"Build{slot}"
-        entry = build.find(f'InfoArray[@index="{command}"][@Unit="{target}"]')
-        originals = [info for layer in external["abil"]["SIAdvancedBuild"]
-                     for info in layer.findall(f'InfoArray[@index="Build{original_slot}"][@Unit="{source}"]')]
-        button = None if entry is None else entry.find("Button")
-        verify(entry is not None and any(entry.get("Time") == info.get("Time") for info in originals)
-               and button is not None and button.get("DefaultButtonFace") == target
-               and button.get("Requirements") == (LIMIT if target == COMPOUND else None)
-               and button.get("State") not in {"Restricted", "Suppressed"},
-               f"{target} 건설 대상·시간·제한")
-        cost = units.find(f'CUnit[@id="{target}"]/CostResource[@index="Minerals"]')
-        verify(cost is not None and any(
-            node.get("value") == cost.get("value") for layer in external["unit"][source]
-            for node in layer.findall('CostResource[@index="Minerals"]')
-        ), f"{target} 원작 건설 비용")
-        for worker in workers:
-            layout = units.find(f'CUnit[@id="{worker}"]/CardLayouts[@CardId="TBl1"]'
-                                f'/LayoutButtons[@AbilCmd="{BUILD},{command}"]')
-            verify(layout is not None and layout.get("Face") == target and layout.get("Type") == "AbilCmd"
-                   and not layout.get("Requirements") and layout.get("removed") != "1",
-                   f"{worker} {target} 건설 탭")
+    if not updated_menu:
+        for target, source, slot, _, original_slot, *_ in BUILDINGS:
+            command = f"Build{slot}"
+            entry = build.find(f'InfoArray[@index="{command}"][@Unit="{target}"]')
+            originals = [info for layer in external["abil"]["SIAdvancedBuild"]
+                         for info in layer.findall(f'InfoArray[@index="Build{original_slot}"][@Unit="{source}"]')]
+            button = None if entry is None else entry.find("Button")
+            verify(entry is not None and any(entry.get("Time") == info.get("Time") for info in originals)
+                   and button is not None and button.get("DefaultButtonFace") == target
+                   and button.get("Requirements") == (LIMIT if target == COMPOUND else None)
+                   and button.get("State") not in {"Restricted", "Suppressed"},
+                   f"{target} 건설 대상·시간·제한")
+            cost = units.find(f'CUnit[@id="{target}"]/CostResource[@index="Minerals"]')
+            verify(cost is not None and any(
+                node.get("value") == cost.get("value") for layer in external["unit"][source]
+                for node in layer.findall('CostResource[@index="Minerals"]')
+            ), f"{target} 원작 건설 비용")
+            for worker in workers:
+                layout = units.find(f'CUnit[@id="{worker}"]/CardLayouts[@CardId="TBl1"]'
+                                    f'/LayoutButtons[@AbilCmd="{BUILD},{command}"]')
+                verify(layout is not None and layout.get("Face") == target and layout.get("Type") == "AbilCmd"
+                       and not layout.get("Requirements") and layout.get("removed") != "1",
+                       f"{worker} {target} 건설 탭")
     limit = catalog("requirement").find(f'CRequirement[@id="{LIMIT}"]/NodeArray[@index="Use"]')
     verify(limit is not None and limit.get("Link") == LIMIT + "Check"
            and catalog("requirementnode").find(f'CRequirementCountUnit[@id="{LIMIT}Count"]'
@@ -978,6 +992,123 @@ def check_compound_economy(files, external, mission, require):
     verify(abilities.find(f'CAbilResearch[@id="{RESEARCH}"]/InfoArray[@index="Research4"]'
                           '[@Upgrade="StukovInfestedCivilianSpawnBroodlingOnDeath"]') is not None,
            "거주지 공생충 부화 연구 연결")
+
+
+def check_construction_cards(files, external, mission, require):
+    from build_v0306 import (ADDON, ADDON_TIME, BUILD, COMPOUND, DATA_PATH, LANGUAGES,
+                             LIMIT, STRUCTURES, TABS, TAB_KEYS, TECH_LAB,
+                             build_permissions, tab_buttons)
+
+    def verify(condition, message):
+        require(condition, f"zlab{mission:02} 건설 {message}")
+
+    def catalog(kind):
+        return {node.get("id"): node for node in
+                parse(files.get(DATA_PATH + kind + "data.xml", b"<Catalog/>")) if node.get("id")}
+
+    def cost(unit):
+        return [(entry.get("index"), entry.get("value")) for entry in unit.findall("CostResource")]
+
+    units, abilities, buttons, actors = (catalog(kind) for kind in ("unit", "abil", "button", "actor"))
+    build = abilities.get(BUILD, ET.Element("Missing"))
+    infos = build.findall("InfoArray")
+    verify(build.tag == "CAbilBuild" and len(infos) == len(STRUCTURES)
+           and build.find('FlagArray[@index="PeonMaintained"][@value="1"]') is not None
+           and build.find('FlagArray[@index="IgnoreUnitCost"][@value="1"]') is None
+           and build.find('Flags[@index="IgnoreUnitCost"][@value="1"]') is None
+           and build.find('Resource') is None, "명령 수·현장 건설·유닛 비용")
+    for slot, (target, face, minerals, gas, duration, *_layout) in enumerate(STRUCTURES, 1):
+        unit = units.get(target, ET.Element("Missing"))
+        expected = {"Minerals": str(minerals), "Vespene": str(gas)}
+        resources = cost(unit)
+        verify(len(resources) == len(expected) and dict(resources) == expected
+               and not unit.get("parent") and target not in external["unit"], f"{target} 단일 비용")
+        verify(unit.find('AbilArray[@Link="BuildInProgress"]') is not None
+               and not any(re.search("lift.?off|land", node.get("Link", ""), re.I)
+                           for node in unit.findall("AbilArray")), f"{target} 지상 건설 능력")
+        info = build.find(f'InfoArray[@index="Build{slot}"]')
+        attrs = dict(DefaultButtonFace=face)
+        if target == COMPOUND:
+            attrs["Requirements"] = LIMIT
+        verify(info is not None and info.attrib == dict(index=f"Build{slot}", Unit=target, Time=str(duration))
+               and len(info) == 1 and info[0].tag == "Button" and info[0].attrib == attrs
+               and face in buttons, f"{target} 명령·요구조건·시간")
+        actor = actors.get(target, ET.Element("Missing"))
+        verify(actor.find("BuildModel") is not None and actor.find("PlacementModel") is not None
+               and actor.find(f'On[@Terms="UnitConstruction.{target}.Start"]'
+                              f'[@Send="Create {target}Build"]') is not None, f"{target} 건설 시작 액터")
+
+    limit = catalog("requirement").get(LIMIT, ET.Element("Missing"))
+    nodes = catalog("requirementnode")
+    compare = nodes.get(LIMIT + "Check", ET.Element("Missing"))
+    verify(len(limit) == 1 and limit.find('NodeArray[@index="Use"]'
+                                         f'[@Link="{LIMIT}Check"]') is not None
+           and compare.tag == "CRequirementLT"
+           and [node.attrib for node in compare.findall("OperandArray")] ==
+           [dict(index="0", value=LIMIT + "Count"), dict(index="1", value="1")],
+           "거주지 한 채 요구조건")
+
+    if mission == 3:
+        addon = abilities.get(ADDON, ET.Element("Missing"))
+        lab = units.get(TECH_LAB, ET.Element("Missing"))
+        verify(dict(cost(lab)) == {"Minerals": "50", "Vespene": "25"}
+               and len(cost(lab)) == 2
+               and addon.find(f'InfoArray[@index="Build1"][@Unit="{TECH_LAB}"][@Time="{ADDON_TIME}"]') is not None,
+               "기술실 부착 비용·시간")
+
+    for worker_id in ("SISCV", "IH_TutorialSCV"):
+        worker = units.get(worker_id, ET.Element("Missing"))
+        layered = worker_id == "SISCV"
+        links = worker.findall(f'AbilArray[@Link="{BUILD}"]')
+        verify(len(links) == 1 and not links[0].get("removed")
+               and (not layered or worker.find('AbilArray[@Link="SIAdvancedBuild"][@removed="1"]') is not None),
+               f"{worker_id} 건설 능력")
+        cards = worker.findall("CardLayouts")
+        verify([card.get("CardId") for card in cards] == [None, *(card_id for card_id, _ in TABS)],
+               f"{worker_id} 카드 수")
+        for index, (card_id, face) in enumerate(TABS):
+            tab = worker.find(f'CardLayouts[@CardId="{card_id}"]')
+            entry = worker.find(f'CardLayouts[1]/LayoutButtons[@Type="Submenu"][@SubmenuCardId="{card_id}"]')
+            verify(entry is not None and entry.get("Face") == face and entry.get("Row") == "2"
+                   and entry.get("Column") == str(index) and not entry.get("removed"),
+                   f"{worker_id} {card_id} 입구")
+            expected = list(tab_buttons(index))
+            if layered:
+                for offset, attrs in enumerate(expected):
+                    attrs["index"] = str(offset)
+                if index == 0:
+                    expected.extend(dict(index=str(offset), removed="1") for offset in range(len(expected), 9))
+            verify(tab is not None and (not layered or tab.get("index") == str(index + 1))
+                   and [node.attrib for node in tab.findall("LayoutButtons")] == expected,
+                   f"{worker_id} {card_id} 위치·명령·중복·빈 버튼")
+
+    keys = {**TAB_KEYS, **{face: key for _, face, *_spec, key in STRUCTURES}}
+    for locale in LANGUAGES:
+        prefix = f"{locale}.sc2data/localizeddata/"
+        hotkeys = lines(files.get(prefix + "gamehotkeys.txt", b""))
+        labels = lines(files.get(prefix + "gamestrings.txt", b""))
+        verify(all(hotkeys.get("Button/Hotkey/" + face) == key for face, key in keys.items()),
+               f"{locale} 단축키")
+        verify(all(labels.get(f"Button/{field}/{face}") for _, face, *_ in STRUCTURES
+                   for field in ("Name", "Tooltip")), f"{locale} 건설 버튼 문자열")
+
+    script = files["mapscript.galaxy"].decode("utf-8-sig")
+    if mission == 1:
+        scope = script.split("void IH_Start() {", 1)[-1].split("bool gt_Initialization_Func", 1)[0]
+    else:
+        scope = script.split("bool gt_Init01Technology_Func (", 1)[-1].split("void gt_Init01Technology_Init (", 1)[0]
+    for permission in build_permissions(mission):
+        verify(scope.count(permission) == 1 and permission.replace("true);", "false);") not in script,
+               f"플레이어 허용 {permission.strip()}")
+
+    models = catalog("model")
+    layered_actors, layered_models = (
+        {rid: [*external[kind].get(rid, ()), *([local[rid]] if rid in local else [])]
+         for rid in external[kind].keys() | local.keys()}
+        for kind, local in (("actor", actors), ("model", models))
+    )
+    check_construction_models({row[0] for row in STRUCTURES}, layered_actors, layered_models,
+                              lambda problem: verify(False, problem))
 
 
 def check_infested_placement(files, external, mission, require, compound=False):
