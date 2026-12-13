@@ -1,0 +1,44 @@
+point gv_ihCompoundRally;
+
+void IH_CompoundMarch(unit civilian) {
+    if (UnitIsAlive(civilian) && UnitIssueOrder(civilian, OrderTargetingPoint(AbilityCommand("attack", 0), gv_ihCompoundRally), c_orderQueueReplace)) {
+        UnitIssueOrder(civilian, Order(AbilityCommand("move", 2)), c_orderQueueAddToEnd);
+    }
+}
+
+bool IH_CompoundRally(bool testConds, bool runActions) {
+    unitgroup civilians;
+    int index;
+    if (!runActions) {
+        return true;
+    }
+    gv_ihCompoundRally = EventPlayerEffectUsedPoint(c_effectUnitTarget);
+    if (gv_ihCompoundRally == null) {
+        return true;
+    }
+    civilians = UnitGroup("SIInfestedCivilian", 1, RegionEntireMap(), null, 0);
+    index = UnitGroupCount(civilians, c_unitCountAll);
+    while (index > 0) {
+        IH_CompoundMarch(UnitGroupUnit(civilians, index));
+        index -= 1;
+    }
+    return true;
+}
+
+bool IH_CompoundCivilian(bool testConds, bool runActions) {
+    unit civilian;
+    if (runActions && gv_ihCompoundRally != null) {
+        civilian = EventPlayerEffectUsedUnit(c_effectUnitTarget);
+        if (civilian != null && UnitGetType(civilian) == "SIInfestedCivilian") {
+            IH_CompoundMarch(civilian);
+        }
+    }
+    return true;
+}
+
+void IH_InitCompound() {
+    trigger rally = TriggerCreate("IH_CompoundRally");
+    trigger civilian = TriggerCreate("IH_CompoundCivilian");
+    TriggerAddEventPlayerEffectUsed(rally, 1, "IH_CompoundRallyPoint");
+    TriggerAddEventPlayerEffectUsed(civilian, 1, "IH_CompoundCivilianReady");
+}

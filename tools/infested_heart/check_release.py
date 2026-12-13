@@ -157,7 +157,8 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    check_creep_placement = version_tuple == (0, 3, 3)
+    check_compound = version_tuple >= (0, 3, 4)
+    check_creep_placement = version_tuple >= (0, 3, 3)
     check_scv_economy = check_creep_placement or version_tuple == (0, 3, 2)
     three_maps = check_scv_economy or version_tuple == (0, 3, 1)
     two_maps = three_maps or version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3), (0, 2, 4))
@@ -215,11 +216,18 @@ def check(pkg, base, reference, audit):
     if stukov_skin:
         require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES), "documentinfo 의존성 순서")
         stukov = re.compile(rb'"((?!SISCV"|SICocoonInfestedSCV"|SIMorphtoInfestedSCV"|SICommandCenterTrain")SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')
+        compound_links = {
+            b"SICocoonInfestedCivilian", b"SIMorphtoInfestedCivilian", b"SIInfestedCivilian",
+            b"SIBuilding_ExplosionLarge", b"SITerran_ConstructionWhat",
+            b"InfestedColonist_Structure_Stukov_Coop", b"InfestedColonist_Structure_Stukov_Coop_Death",
+            b"InfestedColonist_Structure_Stukov_Coop_Placement",
+            b"StukovInfestedCivilianSpawnBroodlingOnDeath",
+        } if check_compound else set()
         left = []
         for name, data in files.items():
             if name == DATA + "unitdata.xml" and version_tuple >= (0, 1, 50):
                 data = re.sub(rb'<AbilArray Link="SIAdvancedBuild" removed="1"\s*/>', b"", data)
-            if (name.startswith(DATA) or name == MAP + "mapscript.galaxy") and stukov.search(data):
+            if (name.startswith(DATA) or name == MAP + "mapscript.galaxy") and set(stukov.findall(data)) - compound_links:
                 left.append(name)
         require(not left, "스투코프 감염 참조 0개(감염된 SCV 외형 제외): " + ", ".join(sorted(left)))
     elif no_coop:
@@ -492,7 +500,7 @@ def check(pkg, base, reference, audit):
                                      '[@SubmenuCardId="TBl1"][@Row="2"][@Column="0"]') in buttons
                         and all(btn.get("AbilCmd") not in {f"{BUILD_ABILITY},Build1", "ZergBuild,Build4"}
                                 for btn in buttons)
-                        and submenu is not None and len(submenu.findall("LayoutButtons")) == (2 if version_tuple >= (0, 1, 54) else 3)
+                        and submenu is not None and len(submenu.findall("LayoutButtons")) == (5 if check_compound else 2 if version_tuple >= (0, 1, 54) else 3)
                         and submenu.find(f'./LayoutButtons[@Face="{BUILD_ABILITY}"][@Type="AbilCmd"]'
                                          f'[@AbilCmd="{BUILD_ABILITY},Build1"][@Row="0"][@Column="0"]') is not None
                         and submenu.find('./LayoutButtons[@Type="CancelSubmenu"][@Row="2"][@Column="4"]') is not None,
@@ -537,6 +545,10 @@ def check(pkg, base, reference, audit):
                     "기지 배치 발판, 시작 광물 및 일꾼·기지 보급")
         require(all(lines(files[localized(lang, "gamehotkeys")]).get("Button/Hotkey/" + BUILD_ABILITY)
                     for lang in ("kokr", *LOCALES)), "건설 버튼 단축키")
+    if check_compound:
+        block = Path(__file__).with_name("compound.galaxy").read_text().rstrip() + "\n\n"
+        restored_text = restored_text.replace(block.replace("\n", "\r\n"), "", 1)
+        restored_text = restored_text.replace("    IH_InitCompound();\r\n", "", 1)
     require(restored_text == expected_base,
             "원본 Galaxy 및 허용된 UI 정리 변경 일치")
     if void:
@@ -695,7 +707,9 @@ def check(pkg, base, reference, audit):
         ):
             check_worker_economy(entries, external, mission, require)
             if check_creep_placement:
-                check_infested_placement(entries, external, mission, require)
+                check_infested_placement(entries, external, mission, require, check_compound)
+            if check_compound:
+                check_compound_economy(entries, external, mission, require)
 
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
@@ -775,7 +789,102 @@ def check_worker_economy(files, external, mission, require):
         verify(permission in script, f"플레이어 기술 허용 {permission.strip()}")
 
 
-def check_infested_placement(files, external, mission, require):
+def check_compound_economy(files, external, mission, require):
+    from build_v0304 import (BUILD, BUILDINGS, COMPOUND, DATA_PATH, HATCH, LIMIT,
+                             RALLY, RESEARCH, SPAWN, WAVE, permissions)
+
+    def verify(condition, message):
+        require(condition, f"zlab{mission:02} {message}")
+
+    def catalog(kind):
+        return parse(files.get(DATA_PATH + kind + "data.xml", b"<Catalog/>"))
+
+    units = catalog("unit")
+    abilities = catalog("abil")
+    build = abilities.find(f'CAbilBuild[@id="{BUILD}"]')
+    workers = ("SISCV", "IH_TutorialSCV") if mission == 1 else ("SISCV",)
+    for target, source, slot, _, original_slot, *_ in BUILDINGS:
+        command = f"Build{slot}"
+        entry = build.find(f'InfoArray[@index="{command}"][@Unit="{target}"]')
+        originals = [info for layer in external["abil"]["SIAdvancedBuild"]
+                     for info in layer.findall(f'InfoArray[@index="Build{original_slot}"][@Unit="{source}"]')]
+        button = None if entry is None else entry.find("Button")
+        verify(entry is not None and any(entry.get("Time") == info.get("Time") for info in originals)
+               and button is not None and button.get("DefaultButtonFace") == target
+               and button.get("Requirements") == (LIMIT if target == COMPOUND else None)
+               and button.get("State") not in {"Restricted", "Suppressed"},
+               f"{target} 건설 대상·시간·제한")
+        cost = units.find(f'CUnit[@id="{target}"]/CostResource[@index="Minerals"]')
+        verify(cost is not None and any(
+            node.get("value") == cost.get("value") for layer in external["unit"][source]
+            for node in layer.findall('CostResource[@index="Minerals"]')
+        ), f"{target} 원작 건설 비용")
+        for worker in workers:
+            layout = units.find(f'CUnit[@id="{worker}"]/CardLayouts[@CardId="TBl1"]'
+                                f'/LayoutButtons[@AbilCmd="{BUILD},{command}"]')
+            verify(layout is not None and layout.get("Face") == target and layout.get("Type") == "AbilCmd"
+                   and not layout.get("Requirements") and layout.get("removed") != "1",
+                   f"{worker} {target} 건설 탭")
+    limit = catalog("requirement").find(f'CRequirement[@id="{LIMIT}"]/NodeArray[@index="Use"]')
+    verify(limit is not None and limit.get("Link") == LIMIT + "Check"
+           and catalog("requirementnode").find(f'CRequirementCountUnit[@id="{LIMIT}Count"]'
+                                               f'/Count[@Link="{COMPOUND}"][@State="InProgressOrBetter"]') is not None,
+           "거주지 한 채 제한")
+    unit = units.find(f'CUnit[@id="{COMPOUND}"]')
+    wave = catalog("behavior").find(f'CBehaviorBuff[@id="{WAVE}"]')
+    effects = catalog("effect")
+    periodic = effects.find(f'CEffectCreatePersistent[@id="{WAVE}"]')
+    spawn = effects.find(f'CEffectCreateUnit[@id="{SPAWN}"]')
+    verify(unit is not None and unit.find(f'BehaviorArray[@Link="{WAVE}"]') is not None
+           and wave is not None and wave.find('BuffFlags[@index="DisableWhileUnderConstruction"][@value="1"]') is not None
+           and wave.find('Period[@value="60"]') is not None
+           and wave.find(f'PeriodicEffect[@value="{WAVE}"]') is not None
+           and periodic is not None and periodic.find('PeriodCount[@value="8"]') is not None
+           and periodic.find(f'PeriodicEffectArray[@value="{SPAWN}"]') is not None
+           and spawn is not None and spawn.find('SpawnUnit[@value="SICocoonInfestedCivilian"]') is not None
+           and spawn.find('CreateFlags[@index="UseFood"][@value="0"]') is not None,
+           "거주지 완공 후 60초 주기 자동 고치 생성")
+    hatch = [info for layer in external["abil"][HATCH] for info in layer.findall("InfoArray")]
+    verify(any(info.get("Time") == "30" and info.get("Effect") == "SIBarracksTrainTimedLifeAB"
+               and info.find('Unit[@value="SIInfestedCivilian"]') is not None
+               and info.find('Flags[@index="AutoCastOn"][@value="1"]') is not None
+               and not info.findall("Resource") for info in hatch)
+           and any(layer.find('Flags[@index="IgnoreUnitCost"][@value="1"]') is not None
+                   for layer in external["abil"][HATCH]),
+           "감염된 거주민 무료 자동 부화")
+    script = files["mapscript.galaxy"].decode("utf-8-sig")
+    tech = script
+    if mission != 1:
+        tech = script.split("bool gt_Init01Technology_Func (", 1)[-1].split("void gt_Init01Technology_Init (", 1)[0]
+    for permission in permissions(mission):
+        verify(permission in tech and permission.replace(", true);", ", false);") not in tech,
+               f"플레이어 기술 허용 {permission.strip()}")
+    verify(unit is not None and unit.find(f'AbilArray[@Link="{RALLY}"]') is not None
+           and unit.find(f'CardLayouts/LayoutButtons[@AbilCmd="{RALLY},Execute"]') is not None
+           and abilities.find(f'CAbilEffectTarget[@id="{RALLY}"]/Effect[@value="{RALLY}Point"]') is not None
+           and 'TriggerAddEventPlayerEffectUsed(rally, 1, "IH_CompoundRallyPoint");' in script
+           and 'TriggerAddEventPlayerEffectUsed(civilian, 1, "IH_CompoundCivilianReady");' in script
+           and "    IH_InitCompound();" in script
+           and 'OrderTargetingPoint(AbilityCommand("attack", 0), gv_ihCompoundRally)' in script
+           and 'Order(AbilityCommand("move", 2)), c_orderQueueAddToEnd' in script
+           and units.find('CUnit[@id="SIInfestedCivilian"]/BehaviorArray'
+                          '[@Link="IH_CompoundCivilianBirth"]') is not None
+           and catalog("behavior").find('CBehaviorBuff[@id="IH_CompoundCivilianBirth"]/FinalEffect'
+                                        '[@value="IH_CompoundCivilianReady"]') is not None
+           and effects.find('CEffectSet[@id="IH_CompoundCivilianReady"]') is not None,
+           "전역 공격 지점·신규 부화 병력 공격 이동과 정지")
+    models = external["model"]
+    actors = external["actor"]
+    for unit_id in ("SICocoonInfestedCivilian", "SIInfestedCivilian"):
+        model = next((node.find("Model").get("value") for node in reversed(actors[unit_id])
+                      if node.find("Model") is not None), unit_id)
+        verify(bool(construction_model_path(models, model)), f"{unit_id} 원작 부화 모델")
+    verify(abilities.find(f'CAbilResearch[@id="{RESEARCH}"]/InfoArray[@index="Research4"]'
+                          '[@Upgrade="StukovInfestedCivilianSpawnBroodlingOnDeath"]') is not None,
+           "거주지 공생충 부화 연구 연결")
+
+
+def check_infested_placement(files, external, mission, require, compound=False):
     from build_v0301 import BUILD, BUILDINGS, DATA_PATH, TECH_LAB
     from build_v0303 import COOP_FOOTPRINTS, FOOTPRINT_FIELDS
 
@@ -787,6 +896,9 @@ def check_infested_placement(files, external, mission, require):
                   parse(files.get(DATA_PATH + "footprintdata.xml", b"<Catalog/>"))}
     abilities = parse(files[DATA_PATH + "abildata.xml"])
     allowed_units = set(BUILDINGS) - {TECH_LAB}
+    if compound:
+        from build_v0304 import COMPOUND
+        allowed_units.add(COMPOUND)
     clone_ids = {"IH_" + source for source in COOP_FOOTPRINTS.values()}
     build = abilities.find(f'CAbilBuild[@id="{BUILD}"]')
     verify(build is not None and not build.get("parent") and not external["abil"].get(BUILD),
