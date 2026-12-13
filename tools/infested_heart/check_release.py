@@ -157,7 +157,8 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    require((0, 1, 22) <= version_tuple <= (0, 1, 55) and len(version_tuple) == 3
+    two_maps = version_tuple == (0, 2, 1)
+    require(two_maps or (0, 1, 22) <= version_tuple <= (0, 1, 55) and len(version_tuple) == 3
             and version_tuple[:2] == (0, 1), "metadata 버전")
     void = version_tuple >= (0, 1, 23)
     hots_slot = version_tuple >= (0, 1, 25)
@@ -180,8 +181,12 @@ def check(pkg, base, reference, audit):
     else:
         package_map = MAP
     require(pkg.name == OUTPUT_NAME, "배포 파일명")
-    require(all(n == "metadata.txt" or (n.startswith(package_map) and ".." not in PurePosixPath(n).parts)
+    from build_v0160 import MAP2
+
+    slots = (package_map, MAP2) if two_maps else (package_map,)
+    require(all(n == "metadata.txt" or (n.startswith(slots) and ".." not in PurePosixPath(n).parts)
                 for n in files), "ZIP 맵 경로")
+    second = {name.removeprefix(MAP2): files.pop(name) for name in list(files) if name.startswith(MAP2)}
     if void:
         files = {MAP + n[len(package_map):] if n.startswith(package_map) else n: data
                  for n, data in files.items()}
@@ -663,6 +668,9 @@ def check(pkg, base, reference, audit):
     if version_tuple >= (0, 1, 55):
         check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require)
 
+    if two_maps:
+        check_back_in_the_saddle(second, files, original, external, require)
+
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
     return failures, sorted(set(notes))
@@ -919,6 +927,135 @@ def check_infection_paths(local, external, resolves_model, void):
                 spawn.find('./SpawnCount[@value="1"]') is None or
                 spawn.find('./SpawnOwner[@Value="Caster"]') is None):
             yield f"포자 사망 생성 1기 및 시전자 소유권 확인 실패 {suffix}"
+
+
+def check_back_in_the_saddle(files, first, baseline, external, require):
+    from build_v0123 import DEPENDENCIES
+    from build_v0160 import (DATA_PATH, DEBRIS_DAMAGE, HERO, BURROWED, HERO_NAME, HERO_MODEL, MAGAZINE,
+                             REMOVED_TRIGGERS, SUMMON, TERRAN_SLOT, ZERG_SLOT, catalog_delta)
+
+    def report(problem):
+        require(False, f"zlab02 {problem}")
+
+    def verify(condition, message):
+        if not condition:
+            report(message)
+
+    mandatory = {"mapscript.galaxy", "objects", "banklist.xml", "mapinfo", "documentinfo",
+                 "documentheader", "regions", "t3heightmap", "t3texturemasks", "triggers",
+                 "base.sc2data/cutscenes/index.version"}
+    verify(mandatory <= files.keys(), "필수 맵 파일 누락")
+    if not mandatory <= files.keys():
+        return
+    verify(tuple(node.text for node in parse(files["documentinfo"]).findall("./Dependencies/Value"))
+           == DEPENDENCIES, "의존성 순서")
+    packed_dependencies = len(DEPENDENCIES).to_bytes(4, "little") + b"".join(
+        dep.encode("ascii") + b"\0" for dep in DEPENDENCIES
+    )
+    verify(files["documentheader"][44:].startswith(packed_dependencies), "바이너리 헤더 의존성")
+    for name, data in first.items():
+        if name.startswith(MAP) and name.endswith(".version"):
+            verify(files.get(name.removeprefix(MAP)) == data, f"컴포넌트 버전 {name}")
+
+    objects = parse(files["objects"])
+    ids = [node.get("Id") for node in objects if node.get("Id")]
+    verify(len(ids) == len(set(ids)), "배치 ID 중복")
+    hero = objects.find('./ObjectUnit[@Id="8"]')
+    verify(hero is not None and (hero.get("UnitType"), hero.get("Player")) == (HERO, "1"), "플레이어 영웅 ID 8")
+    verify(len(objects.findall('./ObjectUnit[@Player="4"]')) == 76, "야생 저그 51+25 배치")
+    script = files["mapscript.galaxy"].decode("utf-8-sig")
+    verify(not re.search(r'KerriganGhostLab|MindBolt|PsionicLift|CampaignAwardAchievement|VictoryPanelAddAchievement', script)
+           and all(f"gt_{name}" not in script for name in REMOVED_TRIGGERS), "캐리건 전용 기술·업적 참조")
+    for link in (
+        'AchievementsDisable(gv_pLAYER_01_USER);',
+        'gv_kerrigan = UnitFromId(8);',
+        'libSwaC_gf_SetHeroPanelUnit(1, gv_kerrigan);',
+        f'UnitMagazineArm(gv_kerrigan, AbilityCommand("{MAGAZINE}", 0), 1);',
+        'TriggerExecute(gt_FirstDoorAttackQ, true, false);',
+        'TriggerExecute(gt_MakeBridgeBattleForcesTakeDamage, false, true);',
+        f'IH_BuffTerranEnemy({TERRAN_SLOT});',
+        'IH_Infesting", c_unitBehaviorChangeCreate)',
+        'EndCampaignMission(gv_pLAYER_01_USER, c_gameOverVictory)',
+        'EndCampaignMission(gv_pLAYER_01_USER, c_gameOverDefeat)',
+    ):
+        verify(link in script, f"스크립트 연결 {link}")
+    declarations = set(re.findall(r"(?m)^trigger (gt_\w+);", script))
+    functions = set(re.findall(r"(?m)^(?:bool|void) (gt_\w+) \(", script))
+    verify(set(re.findall(r"\bgt_\w+\b", script)) <= declarations | functions,
+           "트리거 선언과 함수 연결")
+    verify(script.count("IH_BuffTerranEnemy(") == 2
+           and script.count("IH_ZergWaveCount(") == 32
+           and len(re.findall(rf"(?m)^.*CreateUnitsAtPoint2\(IH_ZergWaveCount.*\b{ZERG_SLOT}\b", script)) == 31
+           and '"ZergMeleeWeaponsLevel1"' not in script and '"ZergMissileWeaponsLevel1"' not in script,
+           "적 슬롯 제한 및 저그 공세")
+    verify(all(f'CreateObjectiveCampaign("ZLab02Objective{number:02}")' in script for number in range(1, 8)),
+           "원본 목표 7개")
+
+    ko_path = localized("kokr", "gamestrings").removeprefix(MAP)
+    ko = lines(files.get(ko_path, b""))
+    verify(ko.get("Unit/Name/" + HERO) == HERO_NAME and ko.get("MapInfo/Player01/Name") == HERO_NAME,
+           "영웅 한영 이름")
+    verify(all(value == "" or re.fullmatch(r".+ /// .+", value) for value in ko.values()), "한국어 /// English")
+    en = {key: value.rsplit(" /// ", 1)[-1] for key, value in ko.items()}
+    for lang in ("kokr", *LOCALES):
+        name = localized(lang, "gamestrings").removeprefix(MAP)
+        if lang != "kokr":
+            verify(lines(files.get(name, b"")) == en, f"{lang} 영어 원문 일치")
+        hotkeys = lines(files.get(localized(lang, "gamehotkeys").removeprefix(MAP), b""))
+        verify(all(hotkeys.get("Button/Hotkey/" + button) for button in
+                   ("IH_InfectionSpores", "IH_InfestStructure", SUMMON)), f"{lang} 영웅 단축키")
+
+    local = defaultdict(dict)
+    for name, data in files.items():
+        if name.endswith(".xml") or name in ("objects", "documentinfo", "regions", "triggers"):
+            tree = parse(data)
+            if name.startswith(DATA_PATH) and name.endswith("data.xml"):
+                entries = [node for node in tree if node.get("id")]
+                kind = name[len(DATA_PATH):-len("data.xml")]
+                local[kind] = {node.get("id"): node for node in entries}
+                verify(len(local[kind]) == len(entries), f"중복 카탈로그 ID {kind}")
+    for name, records in catalog_delta(first, baseline):
+        kind = name[len(DATA_PATH):-len("data.xml")]
+        for record in records:
+            rid = record.get("id")
+            actual = local[kind].get(rid)
+            if rid in (HERO, BURROWED) and actual is not None:
+                magazine = actual.find(f'./AbilArray[@Link="{MAGAZINE}"]')
+                verify(magazine is not None, f"레이너 동행 능력 {rid}")
+                if magazine is not None:
+                    actual.remove(magazine)
+                    verify(record_shape(record) == record_shape(actual), f"공유 레코드 {kind}:{rid}")
+                    actual.append(magazine)
+                continue
+            if rid == "IH_SporeInitialSet":
+                record = ET.fromstring(ET.tostring(record))
+                ET.SubElement(record, "EffectArray", value="IH_M02_SporeDebrisSearch")
+            verify(actual is not None and record_shape(record) == record_shape(actual), f"공유 레코드 {kind}:{rid}")
+    for kind, rid, path in (
+        ("effect", "IH_M02_SporeDebrisSearch", './AreaArray[@Effect="IH_M02_SporeDebrisDamage"]'),
+        ("effect", "IH_M02_SporeDebrisDamage", './ValidatorArray[@value="IH_M02_IsDebris"]'),
+        ("effect", "IH_M02_SporeDebrisDamage", f'./Amount[@value="{DEBRIS_DAMAGE}"]'),
+        ("validator", "IH_M02_IsDebris", './Value[@value="UmojanLabDebris"]'),
+    ):
+        node = local[kind].get(rid)
+        verify(node is not None and node.find(path) is not None, f"잔해 파괴 연결 {rid}")
+
+    catalogs = {
+        kind: {rid: [*external[kind].get(rid, []), *([local[kind][rid]] if rid in local[kind] else [])]
+               for rid in external[kind].keys() | local[kind].keys()}
+        for kind in ("abil", "actor", "model", "unit")
+    }
+    def resolves_model(rid):
+        return bool(construction_model_path(catalogs["model"], rid))
+
+    for rid in (HERO_MODEL, "InfestedTerransEgg", "InfestedTerransWeapon", "InfestorTerran"):
+        verify(resolves_model(rid), f"영웅·소환 모델 경로 {rid}")
+    for details in check_infection_paths(local, external, resolves_model, True):
+        report(details)
+    check_production(catalogs, local, report)
+    buildable = {info.get("Unit") for ability in local["abil"].values() if ability.tag == "CAbilBuild"
+                 for info in ability.findall("InfoArray") if info.get("Unit")}
+    check_construction_models(buildable, catalogs["actor"], catalogs["model"], report)
 
 
 def main():
