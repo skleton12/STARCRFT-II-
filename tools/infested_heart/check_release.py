@@ -157,7 +157,8 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    two_maps = version_tuple == (0, 2, 1)
+    two_maps = version_tuple in ((0, 2, 1), (0, 2, 2))
+    spore_bolt = version_tuple == (0, 2, 2)
     require(two_maps or (0, 1, 22) <= version_tuple <= (0, 1, 55) and len(version_tuple) == 3
             and version_tuple[:2] == (0, 1), "metadata 버전")
     void = version_tuple >= (0, 1, 23)
@@ -668,8 +669,10 @@ def check(pkg, base, reference, audit):
     if version_tuple >= (0, 1, 55):
         check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require)
 
+    if spore_bolt:
+        check_spore_bolt(files, MAP, local, external, resolves_model, require)
     if two_maps:
-        check_back_in_the_saddle(second, files, original, external, require)
+        check_back_in_the_saddle(second, files, original, external, require, spore_bolt)
 
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
@@ -929,7 +932,7 @@ def check_infection_paths(local, external, resolves_model, void):
             yield f"포자 사망 생성 1기 및 시전자 소유권 확인 실패 {suffix}"
 
 
-def check_back_in_the_saddle(files, first, baseline, external, require):
+def check_back_in_the_saddle(files, first, baseline, external, require, spore_bolt=False):
     from build_v0123 import DEPENDENCIES
     from build_v0160 import (DATA_PATH, DEBRIS_DAMAGE, HERO, BURROWED, HERO_NAME, HERO_MODEL, MAGAZINE,
                              REMOVED_TRIGGERS, SUMMON, TERRAN_SLOT, ZERG_SLOT, catalog_delta)
@@ -1056,6 +1059,68 @@ def check_back_in_the_saddle(files, first, baseline, external, require):
     buildable = {info.get("Unit") for ability in local["abil"].values() if ability.tag == "CAbilBuild"
                  for info in ability.findall("InfoArray") if info.get("Unit")}
     check_construction_models(buildable, catalogs["actor"], catalogs["model"], report)
+    if spore_bolt:
+        check_spore_bolt(files, "", local, external, resolves_model, verify)
+
+
+def check_spore_bolt(files, prefix, local, external, resolves_model, require):
+    from build_v0202 import (ATTACK_ICON, BOLT, BURROWED, EFFECTS, ENERGY_REGEN, HERO,
+                            IMPACT_MODEL, LAUNCH_MODEL, MARK, MISSILE, MISSILE_ACTOR,
+                            TEXT, WEAPON_ICON)
+
+    def has(kind, rid, *paths):
+        node = local[kind].get(rid)
+        return node is not None and all(node.find(path) is not None for path in paths)
+
+    for rid in (HERO, BURROWED):
+        require(has("unit", rid, f'EnergyRegenRate[@value="{ENERGY_REGEN}"]'), f"{rid} 에너지 재생")
+    require(has("unit", HERO, 'AbilArray[@Link="attack"]', f'WeaponArray[@Link="{BOLT}"]',
+                f'CardLayouts/LayoutButtons[@Face="{BOLT}"][@AbilCmd="attack,Execute"][@Row="0"][@Column="4"]')
+            and all(unit.find(f'WeaponArray[@Link="{BOLT}"]') is None
+                    for rid, unit in local["unit"].items() if rid != HERO)
+            and not has("unit", BURROWED, 'AbilArray[@Link="attack"]'), "지상형 전용 포자 탄과 공격 명령")
+    ground = "Ground,Visible;Missile,Stasis,Dead,Hidden,Invulnerable"
+    require(has("weapon", BOLT, f'Icon[@value="{WEAPON_ICON}"]', f'TargetFilters[@value="{ground}"]',
+                f'DisplayEffect[@value="{BOLT}Damage"]', f'Effect[@value="{BOLT}Launch"]',
+                'Range[@value="6"]', 'Period[@value="1.5"]')
+            and has("validator", BOLT + "GroundTarget", f'Filters[@value="{ground}"]')
+            and has("button", BOLT, f'Icon[@value="{ATTACK_ICON}"]'), "포자 탄 수치·지상 대상·아이콘")
+    for expected in ET.fromstring(f"<Catalog>{EFFECTS}</Catalog>"):
+        rid = expected.get("id")
+        actual = local["effect"].get(rid)
+        require(actual is not None and record_shape(actual) == record_shape(expected),
+                f"포자 탄 피해·표식·생성 확률 효과 {rid}")
+    search = local["effect"].get("IH_SporeSearch")
+    filters = search.find("SearchFilters") if search is not None else None
+    require(filters is not None
+            and has("validator", BOLT + "Infectable", f'Filters[@value="{filters.get("value")}"]')
+            and has("validator", BOLT + "HasMark", f'Behavior[@value="{MARK}"]',
+                    'Compare[@value="GT"]', 'Value[@value="0"]')
+            and has("effect", "IH_ApplySporeMark", f'Behavior[@value="{MARK}"]')
+            and has("behavior", MARK, 'MaxStackCount[@value="1"]',
+                    'Modification/DeathResponse[@Effect="IH_SporeDeath"]'),
+            "포자 탄 감염 대상·공유 사망 처리·표식 중복 방지")
+    action = local["actor"].get(BOLT + "Attack")
+    require(action is not None and action.get("effectLaunch") == BOLT + "Launch"
+            and action.get("effectImpact") == BOLT + "Impact"
+            and has("actor", BOLT + "Attack", f'Missile[@value="{MISSILE_ACTOR}"]',
+                    f'LaunchAssets[@Model="{LAUNCH_MODEL}"]', f'ImpactMap[@Model="{IMPACT_MODEL}"]')
+            and any(node.get("unitName") == MISSILE for node in external["actor"].get(MISSILE_ACTOR, ()))
+            and MISSILE in external["unit"]
+            and all(resolves_model(model) for model in (MISSILE, LAUNCH_MODEL, IMPACT_MODEL)),
+            "포자 탄 투사체·발사·피격 모델 경로")
+    for level in (1, 2, 3):
+        require(has("upgrade", f"ZergMissileWeaponsLevel{level}",
+                    f'EffectArray[@Reference="Effect,{BOLT}Damage,Amount"][@Value="1"]',
+                    f'EffectArray[@Reference="Weapon,{BOLT},Level"][@Value="1"]'),
+                f"저그 미사일 공격 {level}단계 연동")
+    for lang in ("kokr", *LOCALES):
+        root = f"{prefix}{lang}.sc2data/localizeddata/"
+        entries = lines(files.get(root + "gamestrings.txt", b""))
+        hotkeys = lines(files.get(root + "gamehotkeys.txt", b""))
+        require(all(entries.get(key) == (f"{ko} /// {en}" if lang == "kokr" else en)
+                    for key, (ko, en) in TEXT.items()) and hotkeys.get(f"Button/Hotkey/{BOLT}") == "A",
+                f"{lang} 포자 탄 이름·툴팁·공격 단축키")
 
 
 def main():
