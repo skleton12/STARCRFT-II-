@@ -149,11 +149,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -191,9 +191,13 @@ def check(pkg, base, reference, audit):
     if stukov_skin:
         require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES), "documentinfo 의존성 순서")
         stukov = re.compile(rb'"((?!SISCV"|SICocoonInfestedSCV"|SICommandCenterTrain")SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')
-        left = sorted({n for n, d in files.items() if n.startswith(DATA) or n == MAP + "mapscript.galaxy"
-                       if stukov.search(d)})
-        require(not left, "스투코프 감염 참조 0개(감염된 SCV 외형 제외): " + ", ".join(left))
+        left = []
+        for name, data in files.items():
+            if name == DATA + "unitdata.xml" and version_tuple >= (0, 1, 50):
+                data = data.replace(b'<AbilArray Link="SIAdvancedBuild" removed="1"/>', b"", 1)
+            if (name.startswith(DATA) or name == MAP + "mapscript.galaxy") and stukov.search(data):
+                left.append(name)
+        require(not left, "스투코프 감염 참조 0개(감염된 SCV 외형 제외): " + ", ".join(sorted(left)))
     elif no_coop:
         expected = patch_docinfo(original[MAP + "documentinfo"]).replace(dependency, b"", 1)
         require(dependency not in doc and doc == expected, "공허·군심 documentinfo 의존성 (StarCoop 없음)")
@@ -215,6 +219,12 @@ def check(pkg, base, reference, audit):
 
     ko = lines(files[localized("kokr", "gamestrings")])
     base_ko = lines(original[localized("kokr", "gamestrings")])
+    if version_tuple >= (0, 1, 50):
+        from build_v0150 import BUILD_ABILITY, BUILD_COST, BUILD_TIME, MINERAL_IDS, STRINGS, patch_tutorial
+
+        require(all(ko.get(k) == f"{kr} /// {en}" for k, (kr, en) in STRINGS.items()),
+                "건설 튜토리얼 표시 문자열")
+        base_ko.update({key: ko[key] for key in STRINGS.keys() & base_ko.keys() & ko.keys()})
     require(all(ko.get(k) == v for k, v in base_ko.items()), "원본 표시 문자열 보존")
     missing_bilingual = [k for k, v in ko.items() if not (v == "" and base_ko.get(k) == "")
                          and (not re.fullmatch(r".+ /// .+", v)
@@ -339,6 +349,37 @@ def check(pkg, base, reference, audit):
     if version_tuple >= (0, 1, 49):
         from build_v0149 import patch_hatchery_tutorial
         expected_base = patch_hatchery_tutorial(expected_base)
+    if version_tuple >= (0, 1, 50):
+        expected_base = patch_tutorial(expected_base)
+        minerals = [int(unit.get("Id")) for unit in parse(files[MAP + "objects"]).iter("ObjectUnit")
+                    if "MineralField" in unit.get("UnitType", "")]
+        require(tuple(minerals) == MINERAL_IDS and all(
+            f"IH_mineralFields[{i}] = UnitFromId({uid});" in module for i, uid in enumerate(minerals)),
+            "원본 광물 지대 전부 재충전")
+        require("IH_Income" not in text and "c_playerPropMinerals" not in module
+                and "UnitSetPropertyInt(field, c_unitPropResources, MinI(" in module
+                and 'TriggerCreate("IH_RefillMineralFields"), 1.0, c_timeGame' in module,
+                "광물 매장량 초당 재충전 및 원래 매장량 상한")
+        require(module.count("IH_FirstHatcheryReady(") == 1 and restored_text.count("IH_FirstHatcheryReady(") == 2
+                and 'IH_Spawn("CommandCenter"' not in module,
+                "건설 완료에서만 첫 사령부 진행")
+        require(module.count("    IH_ReplaceStartingDrone();") == 1
+                and 'IH_Spawn("SISCV", UnitGetOwner(drone), UnitGetPosition(drone)' in module
+                and "gv_startingDrone = worker;" in module and "UnitRemove(drone);" in module
+                and 'UnitRefFromVariable("gv_startingDrone")' in restored_text,
+                "일반·건너뛴 인트로의 기존 첫 일꾼 자리와 선택 이벤트 재사용")
+        ability = local["abil"].get(BUILD_ABILITY)
+        scv = local["unit"].get("SISCV")
+        cc = local["unit"].get("IH_InfestedCC")
+        require(ability is not None and ability.tag == "CAbilBuild" and ability.find(
+            f'./InfoArray[@index="Build1"][@Unit="IH_InfestedCC"][@Time="{BUILD_TIME}"]/Button'
+            f'[@DefaultButtonFace="{BUILD_ABILITY}"]') is not None
+            and cc is not None and cc.find(f'./CostResource[@index="Minerals"][@value="{BUILD_COST}"]') is not None
+            and scv is not None and scv.find(f'./AbilArray[@Link="{BUILD_ABILITY}"]') is not None
+            and scv.find(f'./CardLayouts/LayoutButtons[@AbilCmd="{BUILD_ABILITY},Build1"]') is not None
+            and BUILD_ABILITY in local["button"], "SISCV 전용 사령부 건설 카드·비용·시간")
+        require(all(lines(files[localized(lang, "gamehotkeys")]).get("Button/Hotkey/" + BUILD_ABILITY)
+                    for lang in ("kokr", *LOCALES)), "건설 버튼 단축키")
     require(restored_text == expected_base,
             "원본 Galaxy 및 허용된 UI 정리 변경 일치")
     if void:
