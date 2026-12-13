@@ -2,6 +2,7 @@
 """감염된 심장 ZIP 구조, 원본 보존, 카탈로그 연결과 Galaxy 호출을 검사한다."""
 
 import argparse
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 import re
@@ -10,6 +11,9 @@ from zipfile import BadZipFile, ZipFile
 
 from build_v0121 import BUILDINGS as SI_BUILDINGS, DATA, LOCALES, LOCKED_BUTTONS, MAP, OUTPUT_NAME, localized, restore
 
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from check_construction_models import catalog_tree, check_construction_models
 
 LAYER_PATHS = (
     "mods/core.sc2mod",
@@ -123,7 +127,8 @@ def read_reference(root, void=False, no_coop=False, no_liberty=False):
         if not directory.is_dir():
             raise ValueError(f"카탈로그 층 없음 {directory}")
         for path in sorted(directory.glob("*.xml")):
-            for entry in parse(path.read_bytes()):
+            for entry in (catalog_tree(path).getroot() if path.stem.lower() == "modeldata"
+                          else parse(path.read_bytes())):
                 if key := entry.get("id"):
                     index[path.stem.lower().removesuffix("data")][key].append(entry)
     natives = root / "mods/core.sc2mod/base.sc2data/TriggerLibs/natives.galaxy"
@@ -149,11 +154,11 @@ def check(pkg, base, reference, audit):
         require(len(files) == sum(not i.is_dir() for i in archive.infolist()), "ZIP 중복 경로")
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
-    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}, "metadata 버전")
-    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}
-    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
+    require(version in {"0.1.22", "0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}, "metadata 버전")
+    void = version in {"0.1.23", "0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}
+    hots_slot = version in {"0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}  # 0.1.25: CCM 표시용 군심 슬롯(zlab01), 의존성은 공허 유지
     version_tuple = tuple(int(x) for x in version.split("."))
-    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
+    no_coop = version in {"0.1.24", "0.1.25", "0.1.26", "0.1.27", "0.1.28", "0.1.29", "0.1.30", "0.1.31", "0.1.32", "0.1.33", "0.1.34", "0.1.35", "0.1.36", "0.1.37", "0.1.38", "0.1.39", "0.1.40", "0.1.41", "0.1.42", "0.1.43", "0.1.44", "0.1.45", "0.1.46", "0.1.47", "0.1.48", "0.1.49", "0.1.50", "0.1.51", "0.1.52"}  # 0.1.24: 스투코프·StarCoop 제거 (사용자 2026-12-12)
     if no_coop:
         use_v0124()
         if version_tuple >= (0, 1, 30):  # 0.1.30: 감염된 사령부 = 모드 전용 IH_InfestedCC
@@ -190,7 +195,7 @@ def check(pkg, base, reference, audit):
     doc = files[MAP + "documentinfo"]
     if stukov_skin:
         require([node.text for node in parse(doc).find("Dependencies")] == list(DEPENDENCIES), "documentinfo 의존성 순서")
-        stukov = re.compile(rb'"((?!SISCV"|SICocoonInfestedSCV"|SICommandCenterTrain")SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')
+        stukov = re.compile(rb'"((?!SISCV"|SICocoonInfestedSCV"|SIMorphtoInfestedSCV"|SICommandCenterTrain")SI[A-Z]\w*|(?!SCV_Stukov_Coop|InfestedGenericUnit_Portrait_Stukov)\w*Stukov\w*|(?!SCV_Stukov)\w*_COOP\w*)"')
         left = []
         for name, data in files.items():
             if name == DATA + "unitdata.xml" and version_tuple >= (0, 1, 50):
@@ -263,6 +268,22 @@ def check(pkg, base, reference, audit):
                 require(rid not in baseline, f"원본 맵 레코드 변경 {kind}:{rid}")
                 changes.append((kind, rid, node))
         require(baseline.keys() <= ids.keys(), f"원본 카탈로그 레코드 삭제 {kind}")
+
+    if version_tuple >= (0, 1, 52):
+        catalogs = {
+            kind: {rid: [*external[kind].get(rid, []), *([local[kind][rid]] if rid in local[kind] else [])]
+                   for rid in external[kind].keys() | local[kind].keys()}
+            for kind in ("abil", "actor", "model")
+        }
+        buildable = {
+            info.get("Unit")
+            for layers in catalogs["abil"].values() for ability in layers
+            if ability.tag == "CAbilBuild"
+            for info in ability.findall("InfoArray")
+        }
+        check_construction_models(buildable & (local["unit"].keys() - external["unit"].keys()),
+                                  catalogs["actor"], catalogs["model"],
+                                  lambda problem: require(False, problem))
 
     def exists(kind, rid):
         return not rid or "##" in rid or rid in local[kind] or rid in external[kind]
@@ -368,6 +389,21 @@ def check(pkg, base, reference, audit):
             from build_v0151 import patch_tutorial as patch_worker_tutorial
 
             expected_base = patch_worker_tutorial(expected_base)
+            if version_tuple >= (0, 1, 52):
+                from build_v0152 import HATCH_ABILITY, patch_tutorial as patch_construction_tutorial
+
+                expected_base = patch_construction_tutorial(expected_base)
+                hatch = local["abil"].get(HATCH_ABILITY)
+                require(hatch is not None and hatch.find('./Flags[@index="IgnoreUnitCost"][@value="1"]') is not None
+                        and hatch.find('./InfoArray[@index="Train1"]/Resource[@index="Minerals"][@value="0"]') is not None,
+                        "SCV 고치 부화 비용 0")
+                require(local["unit"]["IH_InfestedCC"].find('./TechAliasArray[@value="Alias_Hatchery"]') is not None,
+                        "감염된 사령부 부화장 요구조건 별칭")
+                for worker_id in (WORKER, "SISCV"):
+                    worker = local["unit"].get(worker_id)
+                    require(worker is not None and worker.find('./AbilArray[@Link="ZergBuild"]') is not None
+                            and worker.find('./CardLayouts/LayoutButtons[@AbilCmd="ZergBuild,Build4"]') is not None,
+                            f"{worker_id} 산란못 건설 명령")
         else:
             WORKER = "SISCV"
             require(module.count("    IH_ReplaceStartingDrone();") == 1
@@ -386,7 +422,7 @@ def check(pkg, base, reference, audit):
             and scv.find(f'./CardLayouts/LayoutButtons[@AbilCmd="{BUILD_ABILITY},Build1"]') is not None
             and BUILD_ABILITY in local["button"], "감염된 SCV 건설 카드·대상·비용·시간")
         if version_tuple >= (0, 1, 51):
-            require("SISCV" not in local["unit"] and "SISCV" not in local["actor"]
+            require((version_tuple >= (0, 1, 52) or "SISCV" not in local["unit"]) and "SISCV" not in local["actor"]
                     and scv is not None and scv.get("parent") is None,
                     "협동전 SISCV 원본과 독립적인 튜토리얼 일꾼")
             buttons = scv.findall("./CardLayouts/LayoutButtons") if scv is not None else []

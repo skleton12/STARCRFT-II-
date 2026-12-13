@@ -7,7 +7,8 @@
   3. 모델 경로: 맵이 정의한 모델이 기본 경로(##id##)로 떨어지는데 원본에는 실제 경로가 있으면 실패 (오류 구 원인)
   4. 부모: 이번에 새로 생긴 '정의되지 않은 부모' 레코드 (기준선은 원본 이식 시 남은 것)
   5. 액터 이벤트: Create/ModelSwap 대상이 액터·모델 어디에도 없으면 실패 (기준선 제외)
-  6. 스크립트: 동맹 협동전 건물 고치를 땅에 따로 띄우는 CreateModelAtPoint("...Build") 금지 (0.3.23 규칙)
+  6. 건설: 건설 가능한 모드 건물의 건설·배치 모델 및 건설 액터 경로
+  7. 스크립트: 동맹 협동전 건물 고치를 땅에 따로 띄우는 CreateModelAtPoint("...Build") 금지 (0.3.23 규칙)
 
 사용법: python3 tools/check_release.py releases/RaynorMercs_WoL_CCM.zip
 """
@@ -18,6 +19,8 @@ import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from check_construction_models import catalog_tree, check_construction_models
 
 ROOT = Path(__file__).resolve().parent.parent
 S = ROOT / 'source'
@@ -60,7 +63,7 @@ def records(layers, fname):
     d = {}
     for L in layers:
         for f in glob.glob(str(L) + '/base.sc2data/gamedata/' + fname):
-            for el in ET.parse(f).getroot():
+            for el in catalog_tree(f).getroot():
                 if el.get('id'):
                     d.setdefault(el.get('id'), []).append(el)
     return d
@@ -230,6 +233,9 @@ def check_map(base, name):
             for ab in ET.parse(f).getroot():
                 if ab.tag == 'CAbilBuild':
                     buildable |= {i.get('Unit') for i in ab.iter('InfoArray') if i.get('Unit')}
+    mod_buildings = set(records([m], 'unitdata.xml')) - set(records(dep[:-1], 'unitdata.xml'))
+    check_construction_models(buildable & mod_buildings, all_actors, eff,
+                              lambda problem: fail(f'{name} {problem}'))
     done_ids = set()
     for el in root:
         aid = el.get('id')
