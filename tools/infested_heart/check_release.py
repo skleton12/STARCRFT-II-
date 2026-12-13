@@ -157,7 +157,8 @@ def check(pkg, base, reference, audit):
     meta = lines(files["metadata.txt"])
     version = meta.get("version")
     version_tuple = tuple(int(x) for x in version.split("."))
-    check_scv_economy = version_tuple == (0, 3, 2)
+    check_creep_placement = version_tuple == (0, 3, 3)
+    check_scv_economy = check_creep_placement or version_tuple == (0, 3, 2)
     three_maps = check_scv_economy or version_tuple == (0, 3, 1)
     two_maps = three_maps or version_tuple in ((0, 2, 1), (0, 2, 2), (0, 2, 3), (0, 2, 4))
     spore_bolt = version_tuple >= (0, 2, 2) and two_maps
@@ -527,8 +528,9 @@ def check(pkg, base, reference, audit):
                     and face is not None and not face.get("State") and not face.get("Requirements")
                     and build.find("ValidatorArray") is None and build.find("Resource") is None,
                     "요구조건 없는 SCV식 현장 건설과 유닛 비용 사용")
-            require(cc is not None and cc.find('./Footprint[@value="Footprint5x5Contour"]') is not None
-                    and cc.find('./PlacementFootprint[@value="Footprint5x5DropOff"]') is not None
+            require(cc is not None and (check_creep_placement or (
+                    cc.find('./Footprint[@value="Footprint5x5Contour"]') is not None
+                    and cc.find('./PlacementFootprint[@value="Footprint5x5DropOff"]') is not None))
                     and cc.find('./Food[@value="11"]') is not None
                     and scv is not None and scv.find('./Food[@value="-1"]') is not None
                     and 'c_playerPropMinerals, c_playerPropOperSetTo, 300);' in restored_text,
@@ -692,6 +694,8 @@ def check(pkg, base, reference, audit):
              second, third), 1,
         ):
             check_worker_economy(entries, external, mission, require)
+            if check_creep_placement:
+                check_infested_placement(entries, external, mission, require)
 
     if audit:
         notes.extend(("Galaxy 컴파일 및 게임 실행 미실행", "카탈로그 XML에서 경로 선언 확인. 게임 에셋 실재 미실행."))
@@ -769,6 +773,48 @@ def check_worker_economy(files, external, mission, require):
                "캠페인 기술 제한 콜백 연결")
     for permission in permissions:
         verify(permission in script, f"플레이어 기술 허용 {permission.strip()}")
+
+
+def check_infested_placement(files, external, mission, require):
+    from build_v0301 import BUILD, BUILDINGS, DATA_PATH, TECH_LAB
+    from build_v0303 import COOP_FOOTPRINTS, FOOTPRINT_FIELDS
+
+    def verify(condition, message):
+        require(condition, f"zlab{mission:02} 감염 건물 점막 배치 {message}")
+
+    units = {node.get("id"): node for node in parse(files[DATA_PATH + "unitdata.xml"])}
+    footprints = {node.get("id"): node for node in
+                  parse(files.get(DATA_PATH + "footprintdata.xml", b"<Catalog/>"))}
+    abilities = parse(files[DATA_PATH + "abildata.xml"])
+    allowed_units = set(BUILDINGS) - {TECH_LAB}
+    clone_ids = {"IH_" + source for source in COOP_FOOTPRINTS.values()}
+    build = abilities.find(f'CAbilBuild[@id="{BUILD}"]')
+    verify(build is not None and not build.get("parent") and not external["abil"].get(BUILD),
+           f"{BUILD} 독립 건설 능력")
+    if build is not None:
+        verify(all(info.get("Unit") in allowed_units for info in build.findall("InfoArray"))
+               and all(node.tag not in {"ValidatorArray", "PlacementCheck", *FOOTPRINT_FIELDS}
+                       for node in build.iter()),
+               f"{BUILD} 대상 유닛의 배치 발판 사용")
+
+    for unit_id, unit in units.items():
+        links = [link.get("value", "") if (link := unit.find(field)) is not None else ""
+                 for field in FOOTPRINT_FIELDS]
+        if unit_id in allowed_units:
+            verify(all(link in clone_ids and link in footprints for link in links),
+                   f"{unit_id} 전용 충돌·미리보기 발판")
+        else:
+            verify(clone_ids.isdisjoint(links), f"{unit_id} 전용 발판 참조 범위")
+
+    for clone_id in sorted(clone_ids):
+        clone = footprints.get(clone_id)
+        sources = external["footprint"].get(clone_id.removeprefix("IH_"), ())
+        verify(clone is not None and clone.get("parent") is None
+               and clone.find('./Layers[@index="Check"]/Sets/Negative[@index="Creep"][@value="0"]') is not None
+               and not any(node.get("index") in {"Creep", "NoCreep"} and node.get("value") != "0"
+                           for node in clone.iter() if node.tag in {"Positive", "Negative"})
+               and any(record_shape(clone)[2] == record_shape(source)[2] for source in sources),
+               f"{clone_id} 점막 검사 해제 및 원본 지형·충돌 조건")
 
 
 def check_lab_rat_final(files, local, external, module, raw_base, resolves_model, require):
